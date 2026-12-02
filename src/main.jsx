@@ -131,7 +131,7 @@ function App() {
         <h1>{message?.error ? '句库暂不可用' : '正在打开句库…'}</h1>
         {message?.error && <button className="primary" onClick={refresh}>重试</button>}
       </section> : page === 'practice' ? <>
-        <PageTitle title="每日练习" detail="看中文，写英文。用自己的回忆为每张卡片评分。" Icon={GraduationCap} />
+        <PageTitle title="每日练习" detail={exam === '考研' ? '看英文，写中文。用自己的回忆为每张卡片评分。' : '看中文，写英文。用自己的回忆为每张卡片评分。'} Icon={GraduationCap} />
         <div className="practice-grid">
           <section className="practice-main" aria-label="句子练习">
             <div className="practice-tools">
