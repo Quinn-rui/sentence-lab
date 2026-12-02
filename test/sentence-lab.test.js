@@ -39,8 +39,8 @@ test('FSRS review learns, graduates, and relearns only when due', async () => {
 
 test('25 sentences seed once and reviews survive reload and backup restoration', async () => {
   const [firstLoad, secondLoad] = await Promise.all([loadSentences(), loadSentences()])
-  assert.equal(firstLoad.length, 25)
-  assert.equal(new Set(firstLoad.map((row) => row.topic)).size, 5)
+  assert.equal(firstLoad.length, 61)
+  assert.equal(new Set(firstLoad.map((row) => row.topic)).size, 14)
   assert.deepEqual(firstLoad, secondLoad)
 
   const original = firstLoad[0]
@@ -65,7 +65,7 @@ test('25 sentences seed once and reviews survive reload and backup restoration',
   assert.equal(rewritten.card.scheduleStatus, 'new')
   assert.equal(rewritten.history.length, 0)
   await deleteSentence(rewritten)
-  assert.equal((await loadSentences()).length, 24)
+  assert.equal((await loadSentences()).length, 60)
   await restoreBackup(parseBackup(snapshot))
   const restored = (await loadSentences())[0]
   assert.deepEqual(restored.card, studied.card)

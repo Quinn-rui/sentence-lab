@@ -19,6 +19,7 @@ const MessageContext = createContext(null)
 function App() {
   const [rows, setRows] = useState(null)
   const [page, setPage] = useState('practice')
+  const [exam, setExam] = useState('六级')
   const [topic, setTopic] = useState('')
   const [mode, setMode] = useState('all')
   const [now, setNow] = useState(() => new Date())
@@ -83,9 +84,10 @@ function App() {
     }
   }
 
-  const topics = [...new Set((rows ?? []).map((row) => row.topic))]
+  const examRows = (rows ?? []).filter((row) => exam === '考研' ? row.topic.startsWith('考研·') : !row.topic.startsWith('考研·'))
+  const topics = [...new Set(examRows.map((row) => row.topic))]
   const filter = topics.includes(topic) ? topic : ''
-  const selected = (rows ?? []).filter((row) => !filter || filter === row.topic)
+  const selected = examRows.filter((row) => !filter || filter === row.topic)
   const nav = [
     { id: 'practice', label: '练习', Icon: Target },
     { id: 'library', label: '句库', Icon: BookOpen },
@@ -116,6 +118,7 @@ function App() {
     </header>
     <MessageContext.Provider value={message}>
     <main className="shell">
+      {page !== 'backup' && <div className="practice-tools"><div className="segmented" aria-label="考试模式">{['六级', '考研'].map((item) => <button key={item} aria-pressed={exam === item} onClick={() => { setExam(item); setTopic('') }}>{item}</button>)}</div></div>}
       {message && <div className={`notice ${message.error ? 'error' : ''}`} role={message.error ? 'alert' : 'status'}>
         {message.error ? <CircleAlert size={18} /> : <Check size={18} />}
         <span>{message.text}</span><button className="notice-close" onClick={() => setMessage(null)}>关闭</button>
@@ -138,7 +141,7 @@ function App() {
                 <button aria-pressed={mode === 'due'} onClick={() => setMode('due')}>仅到期</button>
               </div>
             </div>
-            <Practice key={`${filter}:${mode}`} rows={selected} mode={mode} now={now} busy={busy}
+            <Practice key={`${exam}:${filter}:${mode}`} exam={exam} rows={selected} mode={mode} now={now} busy={busy}
               onReview={(row, grade) => run(() => recordReview(row, grade))}
               onError={(text) => setMessage({ error: true, text })}
               onLibrary={() => navigate('library')} />
@@ -147,7 +150,7 @@ function App() {
         </div>
       </> : page === 'library' ? <>
         <PageTitle title="我的句库" detail="按主题整理翻译句子与常用词块。" Icon={BookOpen} />
-        <Library rows={selected} topics={topics} filter={filter} setTopic={setTopic} busy={busy} run={run} now={now} />
+        <Library exam={exam} rows={selected} topics={topics} filter={filter} setTopic={setTopic} busy={busy} run={run} now={now} />
       </> : <>
         <PageTitle title="数据与备份" detail="保留句库、评分和复习时间，随时在另一台设备恢复。" Icon={Database} />
         <Backup busy={busy} run={run} offlineReady={offlineReady} />
@@ -204,7 +207,7 @@ function hasMistake(row) {
   return row.history.some((log) => log.rating === 1)
 }
 
-function Practice({ rows, mode, now, busy, onReview, onError, onLibrary }) {
+function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary }) {
   const queue = queueFor(rows, mode, now)
   const [picked, setPicked] = useState(null)
   const [rated, setRated] = useState(0)
@@ -223,7 +226,7 @@ function Practice({ rows, mode, now, busy, onReview, onError, onLibrary }) {
     {!rows.length && <button className="primary" onClick={onLibrary}>打开句库</button>}
   </div>
 
-  return <Exercise key={active.revision} row={active} now={now} busy={busy} remaining={queue.length}
+  return <Exercise key={active.revision} exam={exam} row={active} now={now} busy={busy} remaining={queue.length}
     rated={rated} canSkip={queue.length > 1} onError={onError}
     onSkip={() => {
       const index = queue.findIndex((row) => row.id === active.id)
@@ -237,7 +240,7 @@ function Practice({ rows, mode, now, busy, onReview, onError, onLibrary }) {
     }} />
 }
 
-function Exercise({ row, now, busy, rated, remaining, canSkip, onError, onSkip, onRate }) {
+function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, onSkip, onRate }) {
   const [draft, setDraft] = useState('')
   const [showHint, setShowHint] = useState(false)
   const [revealed, setRevealed] = useState(false)
@@ -279,13 +282,13 @@ function Exercise({ row, now, busy, rated, remaining, canSkip, onError, onSkip, 
     <div className="prompt-block">
       <div className="card-meta"><span className="topic-tag"><Bookmark size={14} aria-hidden="true" />{row.topic}</span>
         <span className="card-state">{statusNames[row.card.state]}</span></div>
-      <span className="direction">中译英</span>
-      <h2>{row.zh}</h2>
+      <span className="direction">{exam === '考研' ? '英译汉' : '中译英'}</span>
+      <h2 lang={exam === '考研' ? 'en' : undefined}>{exam === '考研' ? row.en : row.zh}</h2>
     </div>
     <div className="exercise-body">
       <label className="input-label" htmlFor="translation">你的译文</label>
       <textarea id="translation" lang="en" value={draft} onChange={(event) => setDraft(event.target.value)}
-        readOnly={revealed} rows={4} placeholder="在这里输入英文…" autoCapitalize="off" autoCorrect="off"
+        readOnly={revealed} rows={4} placeholder={exam === '考研' ? '在这里输入中文…' : '在这里输入英文…'} autoCapitalize="off" autoCorrect="off"
         autoComplete="off" spellCheck={false} maxLength={4000} />
       {showHint && <div className="hint-box" id="phrase-hints">
         <strong>词块提示</strong><ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
@@ -299,8 +302,8 @@ function Exercise({ row, now, busy, rated, remaining, canSkip, onError, onSkip, 
         <div className="answer-box">
           <div className="answer-head"><strong>参考答案</strong><button className="secondary small" onClick={speak}>
             <Volume2 size={16} aria-hidden="true" />朗读</button></div>
-          <p lang="en">{row.en}</p>
-          {draft.trim() && <small>{normalizedEnglish(draft) === normalizedEnglish(row.en)
+          <p lang={exam === '六级' ? 'en' : 'zh'}>{exam === '考研' ? row.zh : row.en}</p>
+          {draft.trim() && <small>{normalizedEnglish(draft) === normalizedEnglish(exam === '考研' ? row.zh : row.en)
             ? '与你的译文一致（忽略大小写、空格和句末标点）。' : '可以有不同译法，请对照关键信息和表达后自行评分。'}</small>}
         </div>
         {notes.length > 0 && !showHint && <button className="text-button" onClick={() => setShowHint(true)}>
@@ -321,7 +324,7 @@ function Exercise({ row, now, busy, rated, remaining, canSkip, onError, onSkip, 
   </article>
 }
 
-function Library({ rows, topics, filter, setTopic, busy, run, now }) {
+function Library({ exam, rows, topics, filter, setTopic, busy, run, now }) {
   const [editor, setEditor] = useState(null)
   const [search, setSearch] = useState('')
   const [mistakesOnly, setMistakesOnly] = useState(false)
@@ -336,7 +339,7 @@ function Library({ rows, topics, filter, setTopic, busy, run, now }) {
       <label className="search-field"><Search size={18} aria-hidden="true" /><span className="sr-only">搜索句子</span>
         <input type="search" placeholder="搜索中英文或词块" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
       <button className="secondary" aria-pressed={mistakesOnly} onClick={() => setMistakesOnly(!mistakesOnly)}>只看错题</button>
-      <button className="primary" onClick={() => setEditor({ topic: filter })} disabled={busy}><Plus size={19} aria-hidden="true" />添加句子</button>
+      <button className="primary" onClick={() => setEditor({ topic: filter || (exam === '考研' ? '考研·自定义' : '') })} disabled={busy}><Plus size={19} aria-hidden="true" />添加句子</button>
     </div>
     <p className="collection-count" role="status">共 {shown.length} 句</p>
     {shown.length === 0 ? <div className="panel empty"><h2>没有匹配的句子</h2><p>可以调整筛选条件或添加新句。</p></div> :
@@ -453,4 +456,3 @@ function Backup({ busy, run, offlineReady }) {
 }
 
 createRoot(document.getElementById('root')).render(<App />)
-

@@ -1,6 +1,7 @@
 import { openDB } from 'idb'
 import { State } from 'ts-fsrs'
 import { seed } from './seed.js'
+import { extraSeed } from './extra.js'
 import { ratings, scheduleReview, scheduler } from './review.js'
 
 const ratingValues = new Set(ratings.map(({ value }) => value))
@@ -46,6 +47,11 @@ export async function loadSentences() {
     const now = new Date()
     await Promise.all(seed.map((fields, index) => rows.add(makeRow(engine, fields, index, now))))
     await meta.put(true, 'seeded')
+  }
+  if (!(await meta.get('extra-v1'))) {
+    const now = new Date()
+    await Promise.all(extraSeed.map((fields, index) => rows.add(makeRow(engine, fields, 1000 + index, now))))
+    await meta.put(true, 'extra-v1')
   }
   const result = await rows.getAll()
   await tx.done
@@ -184,5 +190,6 @@ export async function restoreBackup(rows) {
   await store.clear()
   await Promise.all(rows.map((row) => store.add(row)))
   await tx.objectStore('meta').put(true, 'seeded')
+  await tx.objectStore('meta').put(true, 'extra-v1')
   await tx.done
 }
