@@ -251,3 +251,33 @@ progress::-moz-progress-bar { background: var(--accent); }
 @media (max-width: 355px) {
   .ratings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.edition { display: block; color: var(--accent-dark); font-weight: 800; font-size: .76rem; letter-spacing: .13em; margin-bottom: 9px; }
+.dashboard-metrics { margin: 0 0 18px; gap: 10px; }
+.dashboard-metrics div { padding: 14px 4px; background: white; border: 1px solid var(--line); }
+.home-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.home-card { display: grid; align-content: start; justify-items: start; gap: 11px; padding: clamp(18px, 4vw, 27px); }
+.home-card h2, .weak-entry h2 { font-size: 1.23rem; }
+.home-card p { color: var(--muted); line-height: 1.65; }
+.home-card > svg { color: var(--accent-dark); }
+.home-primary { background: #f0ebff; }
+.weak-entry { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 18px; margin-top: 14px; }
+.weak-entry button { flex: 0 0 auto; }
+.learn-card { max-width: 780px; margin-inline: auto; animation: card-in .17s ease-out; }
+@keyframes card-in { from { opacity: .58; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .learn-card { animation: none; } }
+.learn-body { line-height: 1.65; }
+.learn-body > * + *, .learn-body form > * + * { margin-top: 10px; }
+.study-sentence { font-size: clamp(1.15rem, 3vw, 1.55rem); font-weight: 650; }
+.study-input, .review-weak select { width: 100%; min-width: 0; font-size: 1rem; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; color: var(--ink); background: #fbfafd; }
+.review-weak { display: grid; gap: 5px; margin-top: 14px; color: var(--muted); font-size: .9rem; }
+.blank { color: var(--accent-dark); font-weight: 850; white-space: nowrap; }
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; }
+.tiles { display: flex; flex-wrap: wrap; gap: 7px; }
+.tiles button { text-align: left; max-width: 100%; overflow-wrap: anywhere; }
+.selected-tiles { background: #f6f2ff; border: 1px dashed #bbaad9; border-radius: 10px; min-height: 58px; padding: 7px; align-items: center; }
+.learn-feedback { padding: 12px 14px; border-radius: 10px; }
+@media (max-width: 520px) {
+  .home-cards { grid-template-columns: 1fr; }
+  .home-card { gap: 7px; }
+}

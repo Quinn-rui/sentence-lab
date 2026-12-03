@@ -10,18 +10,20 @@ import {
   dates, intervalLabel, isDue, isNew, normalizedEnglish, queueFor, ratings, scheduler, statusNames,
 } from './review.js'
 import {
-  deleteSentence, downloadBackup, loadSentences, readBackup, recordReview, restoreBackup, saveSentence,
+  deleteSentence, downloadBackup, loadSentences, readBackup, recordReview, recordMistake, restoreBackup, saveSentence,
 } from './storage.js'
+import { Dashboard, LearnSession } from './Learn.jsx'
+import { examDirection, notePairs } from './learning.js'
+import { speakEnglish } from './speech.js'
 import './style.css'
 
 const MessageContext = createContext(null)
 
 function App() {
   const [rows, setRows] = useState(null)
-  const [page, setPage] = useState('practice')
+  const [page, setPage] = useState('home')
   const [exam, setExam] = useState('六级')
   const [topic, setTopic] = useState('')
-  const [mode, setMode] = useState('all')
   const [now, setNow] = useState(() => new Date())
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -89,7 +91,7 @@ function App() {
   const filter = topics.includes(topic) ? topic : ''
   const selected = examRows.filter((row) => !filter || filter === row.topic)
   const nav = [
-    { id: 'practice', label: '练习', Icon: Target },
+    { id: 'home', label: '首页', Icon: Target },
     { id: 'library', label: '句库', Icon: BookOpen },
     { id: 'backup', label: '数据', Icon: Database },
   ]
@@ -101,15 +103,16 @@ function App() {
     window.scrollTo(0, 0)
   }
 
+  const onError = (text) => setMessage({ error: true, text })
   return <>
     <header className="topbar">
       <div className="top-inner">
-        <button className="brand" onClick={() => navigate('practice')} aria-label="Sentence Lab 首页">
+        <button className="brand" onClick={() => navigate('home')} aria-label="Sentence Lab 首页">
           <span className="brand-mark"><BookOpen size={22} aria-hidden="true" /></span>
           <span>Sentence<span className="brand-accent">Lab.</span></span>
         </button>
         <nav aria-label="主导航">
-          {nav.map(({ id, label, Icon }) => <button key={id} className={page === id ? 'active' : ''}
+          {nav.map(({ id, label, Icon }) => <button key={id} className={(page === id || (id === 'home' && ['learn', 'practice', 'mistakes'].includes(page))) ? 'active' : ''}
             aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}>
             <Icon size={18} aria-hidden="true" />{label}
           </button>)}
@@ -130,21 +133,22 @@ function App() {
       {!rows ? <section className="panel empty">
         <h1>{message?.error ? '句库暂不可用' : '正在打开句库…'}</h1>
         {message?.error && <button className="primary" onClick={refresh}>重试</button>}
-      </section> : page === 'practice' ? <>
-        <PageTitle title="每日练习" detail={exam === '考研' ? '看英文，写中文。用自己的回忆为每张卡片评分。' : '看中文，写英文。用自己的回忆为每张卡片评分。'} Icon={GraduationCap} />
+      </section> : page === 'home' ? <Dashboard rows={examRows} now={now} exam={exam} navigate={navigate} />
+      : ['learn', 'mistakes'].includes(page) ? <>
+        <PageTitle title={page === 'learn' ? '学习新句' : '词块错题'} detail={page === 'learn' ? '每组最多 5 句，交替练习，从看懂到独立输出。' : '先补词义、拼写或语序，不改变 FSRS 排程。'} Icon={BookOpen} />
+        <div className="practice-tools"><TopicSelect value={filter} onChange={setTopic} topics={topics} /></div>
+        <LearnSession key={`${exam}:${filter}:${page}`} rows={selected} exam={exam} mode={page} busy={busy}
+          onError={onError} onHome={() => navigate('home')}
+          onGraduate={(row, grade) => run(() => recordReview(row, grade))}
+          onMistake={(row, phrase, kind, resolved) => run(() => recordMistake(row, phrase, kind, resolved))} />
+      </> : page === 'practice' ? <>
+        <PageTitle title="智能复习" detail={`只复习已到期的句子 · ${examDirection(exam)} · 按回忆表现评分`} Icon={GraduationCap} />
         <div className="practice-grid">
-          <section className="practice-main" aria-label="句子练习">
-            <div className="practice-tools">
-              <TopicSelect value={filter} onChange={setTopic} topics={topics} />
-              <div className="segmented" aria-label="练习范围">
-                <button aria-pressed={mode === 'all'} onClick={() => setMode('all')}>新句 + 到期</button>
-                <button aria-pressed={mode === 'due'} onClick={() => setMode('due')}>仅到期</button>
-              </div>
-            </div>
-            <Practice key={`${exam}:${filter}:${mode}`} exam={exam} rows={selected} mode={mode} now={now} busy={busy}
-              onReview={(row, grade) => run(() => recordReview(row, grade))}
-              onError={(text) => setMessage({ error: true, text })}
-              onLibrary={() => navigate('library')} />
+          <section className="practice-main" aria-label="句子复习">
+            <div className="practice-tools"><TopicSelect value={filter} onChange={setTopic} topics={topics} /></div>
+            <Practice key={`${exam}:${filter}`} exam={exam} rows={selected} mode="due" now={now} busy={busy}
+              onReview={(row, grade, phrase) => run(() => recordReview(row, grade, phrase))}
+              onError={onError} onLibrary={() => navigate('library')} />
           </section>
           <Overview rows={selected} now={now} filter={filter} />
         </div>
@@ -204,7 +208,7 @@ function Overview({ rows, now, filter }) {
 }
 
 function hasMistake(row) {
-  return row.history.some((log) => log.rating === 1)
+  return row.history.some((log) => log.rating === 1) || (row.mistakes ?? []).some(item => item.pending)
 }
 
 function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary }) {
@@ -221,7 +225,7 @@ function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary })
   if (!active) return <div className="panel empty">
     <span className="empty-icon"><Check size={27} aria-hidden="true" /></span>
     <h2>{rows.length ? '当前没有可练习的句子' : '这个主题暂时没有句子'}</h2>
-    <p>{next ? `下一次复习：${dates.format(next.card.dueAt)}` : rows.length ? '可以切换到「新句 + 到期」继续学新句。' : '到句库添加一句，开始练习。'}</p>
+    <p>{next ? `下一次复习：${dates.format(next.card.dueAt)}` : rows.length ? '可以回首页，选择「学习新句」。' : '到句库添加一句，开始练习。'}</p>
     {rated > 0 && <p className="muted" role="status">本轮完成 {rated} 次评分</p>}
     {!rows.length && <button className="primary" onClick={onLibrary}>打开句库</button>}
   </div>
@@ -232,8 +236,8 @@ function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary })
       const index = queue.findIndex((row) => row.id === active.id)
       setPicked(queue[(index + 1) % queue.length].id)
     }}
-    onRate={async (grade) => {
-      if (await onReview(active, grade)) {
+    onRate={async (grade, weakPhrase) => {
+      if (await onReview(active, grade, weakPhrase)) {
         setPicked(null)
         setRated((count) => count + 1)
       }
@@ -242,6 +246,7 @@ function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary })
 
 function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, onSkip, onRate }) {
   const [draft, setDraft] = useState('')
+  const [weakPhrase, setWeakPhrase] = useState('')
   const [showHint, setShowHint] = useState(false)
   const [revealed, setRevealed] = useState(false)
   const [engine, setEngine] = useState(null)
@@ -255,28 +260,6 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
   })) : []
   const notes = row.notes.split(/[；;\n]+/).map((item) => item.trim()).filter(Boolean)
 
-  function speak() {
-    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
-      onError('当前浏览器不支持朗读。')
-      return
-    }
-    speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(row.en)
-    utterance.lang = 'en-US'
-    utterance.rate = 0.9
-    const voices = speechSynthesis.getVoices()
-    const voice = voices.find((item) => item.lang === 'en-US' && item.localService)
-      ?? voices.find((item) => /^en[-_]/i.test(item.lang) && item.localService)
-      ?? voices.find((item) => item.lang === 'en-US')
-    if (voice) {
-      utterance.voice = voice
-      utterance.lang = voice.lang
-    }
-    utterance.onerror = ({ error }) => {
-      if (!['canceled', 'interrupted'].includes(error)) onError('朗读失败，请检查浏览器或系统的英文语音设置。')
-    }
-    speechSynthesis.speak(utterance)
-  }
 
   return <article className="panel exercise">
     <div className="prompt-block">
@@ -287,7 +270,7 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
     </div>
     <div className="exercise-body">
       <label className="input-label" htmlFor="translation">你的译文</label>
-      <textarea id="translation" lang="en" value={draft} onChange={(event) => setDraft(event.target.value)}
+      <textarea id="translation" lang={exam === '考研' ? 'zh' : 'en'} value={draft} onChange={(event) => setDraft(event.target.value)}
         readOnly={revealed} rows={4} placeholder={exam === '考研' ? '在这里输入中文…' : '在这里输入英文…'} autoCapitalize="off" autoCorrect="off"
         autoComplete="off" spellCheck={false} maxLength={4000} />
       {showHint && <div className="hint-box" id="phrase-hints">
@@ -300,7 +283,7 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
       </div>}
       {revealed && <>
         <div className="answer-box">
-          <div className="answer-head"><strong>参考答案</strong><button className="secondary small" onClick={speak}>
+          <div className="answer-head"><strong>参考答案</strong><button className="secondary small" onClick={() => speakEnglish(row.en, onError)}>
             <Volume2 size={16} aria-hidden="true" />朗读</button></div>
           <p lang={exam === '六级' ? 'en' : 'zh'}>{exam === '考研' ? row.zh : row.en}</p>
           {draft.trim() && <small>{normalizedEnglish(draft) === normalizedEnglish(exam === '考研' ? row.zh : row.en)
@@ -309,11 +292,16 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
         {notes.length > 0 && !showHint && <button className="text-button" onClick={() => setShowHint(true)}>
           <Lightbulb size={16} aria-hidden="true" />查看词块提示
         </button>}
+        {notePairs(row).length > 0 && <label className="review-weak">如果选「重来」，可标记卡住的词块
+          <select value={weakPhrase} onChange={event => setWeakPhrase(event.target.value)}>
+            <option value="">暂不标记</option>
+            {[...new Set(notePairs(row).map(({en}) => en))].map(phrase => <option key={phrase}>{phrase}</option>)}
+          </select></label>}
         <h3 className="grade-heading">刚才回忆得怎么样？</h3>
         <div className="ratings">
           {options.map((rating) => <button className={`rating ${rating.tone}`} key={rating.value} disabled={busy}
             aria-label={`${rating.name}：${rating.meaning}，${intervalLabel(rating.dueAt, now)}后复习`}
-            onClick={() => onRate(rating.value)}>
+            onClick={() => onRate(rating.value, weakPhrase)}>
             <strong>{rating.name}</strong><span>{intervalLabel(rating.dueAt, now)}</span>
           </button>)}
         </div>
@@ -350,7 +338,7 @@ function Library({ exam, rows, topics, filter, setTopic, busy, run, now }) {
         {row.notes && <details><summary>词块笔记</summary><p>{row.notes}</p></details>}
         <div className="row-status">
           {isNew(row) ? '尚未评分' : `下次复习 ${dates.format(row.card.dueAt)} · 已评 ${row.card.reps} 次`}
-          {hasMistake(row) && <strong> · 错题 {row.history.filter((log) => log.rating === 1).length} 次</strong>}
+          {hasMistake(row) && <strong> · 曾评「重来」{row.history.filter((log) => log.rating === 1).length} 次；待补词块 {(row.mistakes ?? []).filter(item => item.pending).length} 个</strong>}
         </div>
         <div className="row-actions">
           <button className="secondary small" disabled={busy} onClick={() => setEditor(row)}><Pencil size={15} aria-hidden="true" />编辑</button>
@@ -425,7 +413,7 @@ function Backup({ busy, run, offlineReady }) {
   return <>
     <div className="backup-grid">
       <section className="panel backup-card"><span className="empty-icon"><Download size={22} aria-hidden="true" /></span>
-        <h2>导出备份</h2><p>下载 JSON，包含所有句子、词块笔记和 FSRS 复习记录。</p>
+        <h2>导出备份</h2><p>下载 JSON，包含所有句子、词块笔记、错题和 FSRS 复习记录。</p>
         <button className="primary" disabled={busy} onClick={() => run(downloadBackup, '已生成备份文件。', false)}>下载 JSON</button>
       </section>
       <section className="panel backup-card"><span className="empty-icon"><FileUp size={22} aria-hidden="true" /></span>

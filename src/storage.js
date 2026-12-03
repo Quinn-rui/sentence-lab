@@ -3,6 +3,7 @@ import { State } from 'ts-fsrs'
 import { seed } from './seed.js'
 import { extraSeed } from './extra.js'
 import { ratings, scheduleReview, scheduler } from './review.js'
+import { mistakeKinds } from './learning.js'
 
 const ratingValues = new Set(ratings.map(({ value }) => value))
 const scheduleStatusByState = new Map([
@@ -103,17 +104,40 @@ async function update(previous, transform) {
 
 export const deleteSentence = (row) => update(row)
 
-export async function recordReview(row, grade) {
+export async function recordMistake(row, phrase, kind, resolved = false) {
+  const text = typeof phrase === 'string' ? phrase.trim().slice(0, 250) : ''
+  if (!text || !Object.hasOwn(mistakeKinds, kind)) throw new Error('词块记录不正确。')
+  await update(row, (current) => {
+    const mistakes = [...(current.mistakes ?? [])]
+    const index = mistakes.findIndex(item => item.phrase === text && item.kind === kind)
+    if (index >= 0) mistakes[index] = {
+      ...mistakes[index],
+      misses: mistakes[index].misses + Number(!resolved),
+      pending: !resolved,
+    }
+    else if (!resolved) mistakes.push({ phrase: text, kind, misses: 1, pending: true })
+    return { ...current, mistakes: mistakes.slice(-120), revision: token() }
+  })
+}
+
+export async function recordReview(row, grade, weakPhrase) {
   const engine = await scheduler
   await update(row, (current) => {
     const { card, revlog } = scheduleReview(engine, current, grade, new Date())
-    return { ...current, card, revision: token(), history: [...current.history, revlog] }
+    const mistakes = [...(current.mistakes ?? [])]
+    if (grade === 1 && weakPhrase?.trim()) {
+      const phrase = weakPhrase.trim().slice(0, 250)
+      const index = mistakes.findIndex(item => item.phrase === phrase && item.kind === 'spelling')
+      if (index === -1) mistakes.push({ phrase, kind: 'spelling', misses: 1, pending: true })
+      else mistakes[index] = { ...mistakes[index], misses: mistakes[index].misses + 1, pending: true }
+    }
+    return { ...current, card, revision: token(), history: [...current.history, revlog], mistakes: mistakes.slice(-120) }
   })
 }
 
 export async function downloadBackup() {
   const rows = await loadSentences()
-  const backup = { format: schema, version: 1, model: 'FSRS-7', sentences: rows }
+  const backup = { format: schema, version: 2, model: 'FSRS-7', sentences: rows }
   const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
   const anchor = document.createElement('a')
   anchor.href = url
@@ -148,8 +172,8 @@ function restoreSchedule(raw, id) {
 }
 
 export function parseBackup(raw) {
-  if (raw?.format !== schema || raw.version !== 1 || raw.model !== 'FSRS-7' || !Array.isArray(raw.sentences)) {
-    throw new Error('请选择 Sentence Lab 2.0 导出的 JSON 备份。')
+  if (raw?.format !== schema || ![1, 2].includes(raw.version) || raw.model !== 'FSRS-7' || !Array.isArray(raw.sentences)) {
+    throw new Error('请选择 Sentence Lab 导出的 JSON 备份。')
   }
   const ids = new Set()
   return raw.sentences.map((row) => {
@@ -173,7 +197,13 @@ export function parseBackup(raw) {
           : card.lastReviewAt !== null || card.scheduleStatus !== 'new')) {
       throw new Error('备份中的复习时间不一致。')
     }
-    return { id, ...content(row), order: row.order, revision: token(), card: { ...card, reps, lapses }, history }
+    const mistakes = raw.version === 2 ? (row.mistakes ?? []) : []
+    if (!Array.isArray(mistakes) || mistakes.length > 120 || mistakes.some(item =>
+      typeof item?.phrase !== 'string' || !item.phrase.trim() || item.phrase.length > 250 ||
+      !Object.hasOwn(mistakeKinds, item.kind) || !isCount(item.misses) || item.misses === 0 ||
+      typeof item.pending !== 'boolean')) throw new Error('备份中的词块错题记录无效。')
+    return { id, ...content(row), order: row.order, revision: token(), card: { ...card, reps, lapses }, history,
+      ...(mistakes.length ? { mistakes } : {}) }
   })
 }
 
