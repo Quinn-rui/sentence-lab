@@ -30,7 +30,7 @@ async function smallJson(request) {
 
 export const createWorker = (send = (...args) => globalThis.fetch(...args)) => ({ async fetch(request, env) {
   const origin = request.headers.get('Origin')
-  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin', 'X-Sentence-Lab-Worker': '2.3-r4' }
+  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin', 'X-Sentence-Lab-Worker': '2.3-r5' }
   const reply = (code, body) => Response.json(body, { status: code, headers })
   if (origin !== env.APP_ORIGIN || !origin) return reply(403, { error: 'origin' })
   headers['Access-Control-Allow-Origin'] = origin
@@ -51,7 +51,7 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
     const apiKey = env.DEEPSEEK_API_KEY.trim()
     if (!/^sk-[A-Za-z0-9_-]{16,200}$/.test(apiKey)) return reply(503, { error: 'provider_key_format' })
     const completion = await send(upstream, {
-      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+      method: 'POST', redirect: 'manual',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages: [
         { role: 'system', content: rubric },
@@ -60,6 +60,7 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
     })
     if (!completion.ok) {
       const status = completion.status
+      if (status >= 300 && status < 400) return reply(503, { error: 'provider_redirect' })
       const error = status === 401 || status === 403 ? 'provider_auth' : status === 402 ? 'provider_balance' :
         status === 429 ? 'provider_rate_limit' : status === 400 || status === 404 || status === 422 ? 'provider_request' : 'provider_unavailable'
       return reply(503, { error })
@@ -74,7 +75,7 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
   } catch (error) {
     const name = error?.name
     const details = String(error?.message ?? '')
-    const diagnostic = /illegal invocation/i.test(details) ? 'provider_fetch_binding' :
+    const diagnostic = /reading 'trim'|trim is not a function/i.test(details) ? 'provider_key_type' : /illegal invocation/i.test(details) ? 'provider_fetch_binding' :
       /timeout|aborted/i.test(details) ? 'provider_timeout' :
       /tls|certificate|ssl/i.test(details) ? 'provider_tls' :
       /dns|err_name|resolve|enotfound/i.test(details) ? 'provider_dns' :
