@@ -11,7 +11,7 @@ export default defineConfig({
       includeAssets: ['*.png'],
       manifest: {
         id: './',
-        name: 'Sentence Lab 2.1',
+        name: 'Sentence Lab 2.2',
         short_name: 'Sentence Lab',
         description: '六级中译英练习与间隔复习',
         lang: 'zh-CN',

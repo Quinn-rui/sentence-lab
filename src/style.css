@@ -281,3 +281,23 @@ progress::-moz-progress-bar { background: var(--accent); }
   .home-cards { grid-template-columns: 1fr; }
   .home-card { gap: 7px; }
 }
+
+.sound-switch { margin-inline-start: auto; flex: 0 0 auto; }
+.sound-switch[aria-pressed="false"] { color: var(--muted); }
+.result-title { display: flex; gap: 8px; align-items: center; line-height: 1.5; }
+.assess-result p { margin-top: 6px; }
+.assess-result ul, .other-answers ul { margin: 7px 0; padding-left: 21px; }
+.assess-neutral { background: #f6f3fc; color: var(--ink); border: 1px solid var(--line); }
+.other-answers { margin-top: 9px; }
+.other-answers summary { min-height: 44px; display: list-item; padding: 10px 2px; color: var(--accent-dark); cursor: pointer; }
+.other-answers li + li { margin-top: 8px; }
+.listen-phrases { margin-top: 12px; }
+.listen-phrases .tiles { margin-top: 6px; }
+.remember-variant { display: flex; align-items: center; gap: 9px; min-height: 44px; margin-top: 8px; cursor: pointer; }
+.remember-variant input { flex: 0 0 auto; width: 18px; height: 18px; accent-color: var(--accent); }
+.choice-grid button.choice-correct { background: #eaf8f1; border-color: #22624d; color: #22624d; opacity: 1; }
+.choice-grid button.choice-miss { background: #fff0f4; border-color: #902444; color: #902444; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .primary, .secondary, .text-button { transition: background-color .12s, transform .1s; }
+  button:not(:disabled):active:is(.primary,.secondary,.text-button) { transform: scale(.98); }
+}

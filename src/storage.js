@@ -71,8 +71,23 @@ function content(raw) {
   }))
 }
 
+const variantLimit = 30
+const variantLength = 2000
+
+function validateVariants(input) {
+  if (!Array.isArray(input) || input.length > variantLimit || input.some(item =>
+    typeof item !== 'string' || !item.trim() || item.length > variantLength)) {
+    throw new Error('可接受译法每句最多 30 条，每条不超过 2000 字。')
+  }
+  return [...new Set(input.map(item => item.trim()))]
+}
+
 export async function saveSentence(draft, previous) {
   const values = content(draft)
+  if (typeof draft.variants === 'string') {
+    const variants = validateVariants(draft.variants.split(/\r?\n/).filter(item => item.trim()))
+    values.variants = variants
+  }
   const [database, engine] = await Promise.all([db(), scheduler])
   if (!previous) {
     const id = token()
@@ -120,7 +135,7 @@ export async function recordMistake(row, phrase, kind, resolved = false) {
   })
 }
 
-export async function recordReview(row, grade, weakPhrase) {
+export async function recordReview(row, grade, weakPhrase, rememberVariant) {
   const engine = await scheduler
   await update(row, (current) => {
     const { card, revlog } = scheduleReview(engine, current, grade, new Date())
@@ -131,7 +146,12 @@ export async function recordReview(row, grade, weakPhrase) {
       if (index === -1) mistakes.push({ phrase, kind: 'spelling', misses: 1, pending: true })
       else mistakes[index] = { ...mistakes[index], misses: mistakes[index].misses + 1, pending: true }
     }
-    return { ...current, card, revision: token(), history: [...current.history, revlog], mistakes: mistakes.slice(-120) }
+    const variants = current.variants ?? []
+    const keep = grade > 1 && typeof rememberVariant === 'string' && rememberVariant.trim().length > 0 &&
+      rememberVariant.trim().length <= variantLength && !variants.includes(rememberVariant.trim()) &&
+      variants.length < variantLimit
+    return { ...current, card, revision: token(), history: [...current.history, revlog], mistakes: mistakes.slice(-120),
+      ...(keep ? { variants: [...variants, rememberVariant.trim()] } : {}) }
   })
 }
 
@@ -202,8 +222,9 @@ export function parseBackup(raw) {
       typeof item?.phrase !== 'string' || !item.phrase.trim() || item.phrase.length > 250 ||
       !Object.hasOwn(mistakeKinds, item.kind) || !isCount(item.misses) || item.misses === 0 ||
       typeof item.pending !== 'boolean')) throw new Error('备份中的词块错题记录无效。')
+    const variants = raw.version === 2 ? validateVariants(row.variants ?? []) : []
     return { id, ...content(row), order: row.order, revision: token(), card: { ...card, reps, lapses }, history,
-      ...(mistakes.length ? { mistakes } : {}) }
+      ...(mistakes.length ? { mistakes } : {}), ...(variants.length ? { variants } : {}) }
   })
 }
 

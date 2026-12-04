@@ -4,17 +4,18 @@ import { registerSW } from 'virtual:pwa-register'
 import {
   BookOpen, Bookmark, CalendarClock, Check, ChevronDown, CircleAlert, CloudDownload,
   Database, Download, Eye, FileUp, GraduationCap, Lightbulb, Pencil, Plus, Search,
-  Target, Trash2, Volume2,
+  Target, Trash2, Volume2, VolumeX,
 } from 'lucide-react'
 import {
-  dates, intervalLabel, isDue, isNew, normalizedEnglish, queueFor, ratings, scheduler, statusNames,
+  dates, intervalLabel, isDue, isNew, queueFor, ratings, scheduler, statusNames,
 } from './review.js'
 import {
   deleteSentence, downloadBackup, loadSentences, readBackup, recordReview, recordMistake, restoreBackup, saveSentence,
 } from './storage.js'
 import { Dashboard, LearnSession } from './Learn.jsx'
 import { examDirection, notePairs } from './learning.js'
-import { speakEnglish } from './speech.js'
+import { Assessment, submitTranslation } from './Assessment.jsx'
+import { playSound, setSoundsEnabled, soundsEnabled } from './sounds.js'
 import './style.css'
 
 const MessageContext = createContext(null)
@@ -27,6 +28,7 @@ function App() {
   const [now, setNow] = useState(() => new Date())
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [soundOn, setSoundOn] = useState(soundsEnabled)
   const [updateAvailable, setUpdateAvailable] = useState(false)
   const [offlineReady, setOfflineReady] = useState(false)
   const pending = useRef(false)
@@ -51,6 +53,11 @@ function App() {
       channel.current.onmessage = refresh
     }
     document.addEventListener('visibilitychange', visible)
+    const tapSound = (event) => {
+      const button = event.target?.closest?.('button')
+      if (button && !button.disabled && button.dataset.sound !== 'off') playSound('tap')
+    }
+    document.addEventListener('click', tapSound, true)
     applyUpdate.current = registerSW({
       immediate: true,
       onNeedRefresh: () => setUpdateAvailable(true),
@@ -60,6 +67,7 @@ function App() {
       clearInterval(timer)
       channel.current?.close()
       document.removeEventListener('visibilitychange', visible)
+      document.removeEventListener('click', tapSound, true)
     }
   }, [refresh])
 
@@ -111,6 +119,11 @@ function App() {
           <span className="brand-mark"><BookOpen size={22} aria-hidden="true" /></span>
           <span>Sentence<span className="brand-accent">Lab.</span></span>
         </button>
+        <button className="secondary small sound-switch" type="button" data-sound="off"
+          aria-label="练习音效" aria-pressed={soundOn} onClick={() => {
+            setSoundsEnabled(!soundOn); setSoundOn(!soundOn)
+            if (!soundOn) playSound('tap')
+          }}>{soundOn ? <Volume2 size={17} aria-hidden="true" /> : <VolumeX size={17} aria-hidden="true" />}<span>音效</span></button>
         <nav aria-label="主导航">
           {nav.map(({ id, label, Icon }) => <button key={id} className={(page === id || (id === 'home' && ['learn', 'practice', 'mistakes'].includes(page))) ? 'active' : ''}
             aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}>
@@ -139,7 +152,7 @@ function App() {
         <div className="practice-tools"><TopicSelect value={filter} onChange={setTopic} topics={topics} /></div>
         <LearnSession key={`${exam}:${filter}:${page}`} rows={selected} exam={exam} mode={page} busy={busy}
           onError={onError} onHome={() => navigate('home')}
-          onGraduate={(row, grade) => run(() => recordReview(row, grade))}
+          onGraduate={(row, grade, variant) => run(() => recordReview(row, grade, null, variant))}
           onMistake={(row, phrase, kind, resolved) => run(() => recordMistake(row, phrase, kind, resolved))} />
       </> : page === 'practice' ? <>
         <PageTitle title="智能复习" detail={`只复习已到期的句子 · ${examDirection(exam)} · 按回忆表现评分`} Icon={GraduationCap} />
@@ -147,7 +160,7 @@ function App() {
           <section className="practice-main" aria-label="句子复习">
             <div className="practice-tools"><TopicSelect value={filter} onChange={setTopic} topics={topics} /></div>
             <Practice key={`${exam}:${filter}`} exam={exam} rows={selected} mode="due" now={now} busy={busy}
-              onReview={(row, grade, phrase) => run(() => recordReview(row, grade, phrase))}
+              onReview={(row, grade, phrase, variant) => run(() => recordReview(row, grade, phrase, variant))}
               onError={onError} onLibrary={() => navigate('library')} />
           </section>
           <Overview rows={selected} now={now} filter={filter} />
@@ -236,8 +249,8 @@ function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary })
       const index = queue.findIndex((row) => row.id === active.id)
       setPicked(queue[(index + 1) % queue.length].id)
     }}
-    onRate={async (grade, weakPhrase) => {
-      if (await onReview(active, grade, weakPhrase)) {
+    onRate={async (grade, weakPhrase, variant) => {
+      if (await onReview(active, grade, weakPhrase, variant)) {
         setPicked(null)
         setRated((count) => count + 1)
       }
@@ -248,7 +261,9 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
   const [draft, setDraft] = useState('')
   const [weakPhrase, setWeakPhrase] = useState('')
   const [showHint, setShowHint] = useState(false)
-  const [revealed, setRevealed] = useState(false)
+  const [assessment, setAssessment] = useState(null)
+  const [remember, setRemember] = useState(false)
+  const revealed = assessment !== null
   const [engine, setEngine] = useState(null)
   useEffect(() => {
     let active = true
@@ -279,16 +294,16 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
       {!revealed && <div className="exercise-actions">
         {notes.length > 0 && <button className="secondary" aria-expanded={showHint} aria-controls={showHint ? 'phrase-hints' : undefined}
           onClick={() => setShowHint(!showHint)}><Lightbulb size={17} aria-hidden="true" />{showHint ? '收起提示' : '词块提示'}</button>}
-        <button className="primary" onClick={() => setRevealed(true)}><Eye size={18} aria-hidden="true" />查看参考答案</button>
+        <button className="primary" data-sound="off" onClick={() => setAssessment(submitTranslation(row, draft, exam))}>
+          <Eye size={18} aria-hidden="true" />{draft.trim() ? '检查译文' : '想不起来，看参考'}</button>
       </div>}
       {revealed && <>
-        <div className="answer-box">
-          <div className="answer-head"><strong>参考答案</strong><button className="secondary small" onClick={() => speakEnglish(row.en, onError)}>
-            <Volume2 size={16} aria-hidden="true" />朗读</button></div>
-          <p lang={exam === '六级' ? 'en' : 'zh'}>{exam === '考研' ? row.zh : row.en}</p>
-          {draft.trim() && <small>{normalizedEnglish(draft) === normalizedEnglish(exam === '考研' ? row.zh : row.en)
-            ? '与你的译文一致（忽略大小写、空格和句末标点）。' : '可以有不同译法，请对照关键信息和表达后自行评分。'}</small>}
-        </div>
+        <Assessment row={row} result={assessment} exam={exam} onError={onError} />
+        {assessment.state === 'uncertain' && draft.trim().length <= 2000 && (row.variants?.length ?? 0) < 30 &&
+          <label className="remember-variant"><input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />
+            我核对过，这个译法也对。下次自动认可。</label>}
+        {assessment.state !== 'reference' && assessment.state !== 'empty' &&
+          <button className="text-button" onClick={() => { setAssessment(null); setRemember(false) }}>修改后再检查</button>}
         {notes.length > 0 && !showHint && <button className="text-button" onClick={() => setShowHint(true)}>
           <Lightbulb size={16} aria-hidden="true" />查看词块提示
         </button>}
@@ -301,7 +316,7 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
         <div className="ratings">
           {options.map((rating) => <button className={`rating ${rating.tone}`} key={rating.value} disabled={busy}
             aria-label={`${rating.name}：${rating.meaning}，${intervalLabel(rating.dueAt, now)}后复习`}
-            onClick={() => onRate(rating.value, weakPhrase)}>
+            onClick={() => onRate(rating.value, weakPhrase, remember ? draft : undefined)}>
             <strong>{rating.name}</strong><span>{intervalLabel(rating.dueAt, now)}</span>
           </button>)}
         </div>
@@ -398,7 +413,9 @@ function Editor({ row, topics, busy, close, onSubmit }) {
       <label>英文参考答案<textarea required name="en" lang="en" rows={3} maxLength={2000} defaultValue={row.en ?? ''} /></label>
       <label>词块笔记（可选）<textarea name="notes" rows={2} maxLength={2000} defaultValue={row.notes ?? ''}
         placeholder="每条一行，例如：文化遗产 = cultural heritage" /></label>
-      {row.id && <p className="muted">修改中英文句子会重置该卡的排程和评分记录。</p>}
+      <label>自己确认的可接受译法（可选，每行一条）
+        <textarea name="variants" rows={3} maxLength={60030} defaultValue={(row.variants ?? []).join('\n')} /></label>
+      {row.id && <p className="muted">修改中英文句子会重置该卡的排程和评分记录。只修改可接受译法不影响排程。</p>}
       <div className="modal-actions">
         <button type="button" className="secondary" disabled={busy} onClick={close}>取消</button>
         <button type="submit" className="primary" disabled={busy}>保存句子</button>
@@ -413,7 +430,7 @@ function Backup({ busy, run, offlineReady }) {
   return <>
     <div className="backup-grid">
       <section className="panel backup-card"><span className="empty-icon"><Download size={22} aria-hidden="true" /></span>
-        <h2>导出备份</h2><p>下载 JSON，包含所有句子、词块笔记、错题和 FSRS 复习记录。</p>
+        <h2>导出备份</h2><p>下载 JSON，包含所有句子、词块笔记、错题、自存译法和 FSRS 复习记录。</p>
         <button className="primary" disabled={busy} onClick={() => run(downloadBackup, '已生成备份文件。', false)}>下载 JSON</button>
       </section>
       <section className="panel backup-card"><span className="empty-icon"><FileUp size={22} aria-hidden="true" /></span>
