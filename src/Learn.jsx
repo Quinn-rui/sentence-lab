@@ -6,7 +6,8 @@ import {
   notePairs, repairFor, rotation, sentenceParts, stages, syntaxTip, transferFor,
 } from './learning.js'
 import { speakEnglish } from './speech.js'
-import { Assessment, submitTranslation } from './Assessment.jsx'
+import { Assessment } from './Assessment.jsx'
+import { OnlineGradingSettings, useTranslationCheck } from './OnlineGrading.jsx'
 import { assessCloze } from './translation.js'
 import { playSound } from './sounds.js'
 
@@ -18,7 +19,7 @@ export function Dashboard({ rows, exam, now, navigate }) {
   const mistakes = rows.flatMap(pendingMistakes).length
   return <>
     <div className="page-header">
-      <div><span className="edition">SENTENCE LAB · 2.2</span><h1>今天想练什么？</h1>
+      <div><span className="edition">SENTENCE LAB · 2.3</span><h1>今天想练什么？</h1>
         <p>{exam} · {examDirection(exam)}。先学会一句，再把它变成自己会用的表达。</p></div>
       <div className="page-emblem"><BookOpen size={34} aria-hidden="true" /></div>
     </div>
@@ -37,6 +38,7 @@ export function Dashboard({ rows, exam, now, navigate }) {
     </div>
     <section className="panel weak-entry"><div><h2>词块错题</h2><p className="muted">待补 {mistakes} 项 · 单独练，不改复习排程</p></div>
       <button className="secondary" onClick={() => navigate('mistakes')}>去巩固</button></section>
+    <OnlineGradingSettings />
   </>
 }
 
@@ -112,6 +114,7 @@ function LearningCard({ exam, row, rows, task, busy, targeted, remaining, comple
   const [weak, setWeak] = useState('')
   const [feedback, setFeedback] = useState(null)
   const [assessment, setAssessment] = useState(null)
+  const { check, checking } = useTranslationCheck()
   const [remember, setRemember] = useState(false)
   const revealed = assessment !== null
   const [hint, setHint] = useState(Boolean(task.showHelp))
@@ -213,7 +216,7 @@ function LearningCard({ exam, row, rows, task, busy, targeted, remaining, comple
       {activeStage === 5 && <>
         <p className="study-sentence" lang={exam === '考研' ? 'en' : 'zh'}>{prompt}</p>
         <label className="input-label" htmlFor="learn-output">你的译文</label>
-        <textarea id="learn-output" rows={4} value={response} readOnly={revealed} maxLength={4000}
+        <textarea id="learn-output" rows={4} value={response} readOnly={revealed || checking} maxLength={4000}
           autoCapitalize="off" autoCorrect="off" autoComplete="off" spellCheck={false} onChange={event => setResponse(event.target.value)} />
         {revealed && <Assessment row={row} result={assessment} exam={exam} onError={onError} />}
         {assessment?.state === 'uncertain' && response.trim().length <= 2000 && (row.variants?.length ?? 0) < 30 &&
@@ -227,11 +230,11 @@ function LearningCard({ exam, row, rows, task, busy, targeted, remaining, comple
         <div className="exercise-actions">
           {!revealed ? <>
             <button className="secondary" onClick={() => onAdvance(repair)}>还不会，回到辅助练习</button>
-            <button className="primary" data-sound="off" disabled={!response.trim()} onClick={() => setAssessment(submitTranslation(row, response, exam))}>检查译文</button>
+            <button className="primary" data-sound="off" disabled={checking || !response.trim()} onClick={() => check(row, response, exam, setAssessment)}>{checking ? '正在联网批改…' : '检查译文'}</button>
           </> : <>
             {assessment.state !== 'reference' && <button className="text-button" disabled={busy} onClick={() => { setAssessment(null); setRemember(false) }}>修改后再检查</button>}
             <button className="secondary" disabled={busy} onClick={() => onOutputMiss(weak, repair)}>还不熟，继续练</button>
-            <button className="primary" disabled={busy} onClick={() => onGraduate(remember ? response : undefined)}>已独立答出，加入复习</button>
+            <button className="primary" disabled={busy || assessment.state === 'online-revise'} onClick={() => onGraduate(remember ? response : undefined)}>已独立答出，加入复习</button>
           </>}
         </div>
       </>}
@@ -246,6 +249,7 @@ function LearningCard({ exam, row, rows, task, busy, targeted, remaining, comple
 function Transfer({ item, close, onError }) {
   const [draft, setDraft] = useState('')
   const [result, setResult] = useState(null)
+  const { check, checking } = useTranslationCheck()
   const shown = result !== null
   const [hint, setHint] = useState(false)
   return <article className="panel exercise learn-card">
@@ -253,13 +257,13 @@ function Transfer({ item, close, onError }) {
     <div className="exercise-body learn-body">
       <p className="study-sentence">{item.zh}</p>
       <label className="input-label" htmlFor="transfer">试着用刚学的表达</label>
-      <textarea id="transfer" value={draft} readOnly={shown} onChange={event => setDraft(event.target.value)} rows={3} maxLength={4000} />
+      <textarea id="transfer" value={draft} readOnly={shown || checking} onChange={event => setDraft(event.target.value)} rows={3} maxLength={4000} />
       {hint && <p className="muted">{item.clue}</p>}
       {shown && <Assessment row={item} result={result} exam="六级" onError={onError} transfer />}
       <div className="exercise-actions">
         <button className="text-button" onClick={close}>{shown ? '回到本组' : '暂时跳过'}</button>
         {!hint && !shown && <button className="secondary" onClick={() => setHint(true)}>提示</button>}
-        {!shown && <button className="primary" data-sound="off" disabled={!draft.trim()} onClick={() => setResult(submitTranslation(item, draft, '六级', { transfer: true }))}>检查译文</button>}
+        {!shown && <button className="primary" data-sound="off" disabled={checking || !draft.trim()} onClick={() => check(item, draft, '六级', setResult, { transfer: true })}>{checking ? '正在联网批改…' : '检查译文'}</button>}
       </div>
     </div>
   </article>

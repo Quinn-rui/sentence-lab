@@ -301,3 +301,9 @@ progress::-moz-progress-bar { background: var(--accent); }
   .primary, .secondary, .text-button { transition: background-color .12s, transform .1s; }
   button:not(:disabled):active:is(.primary,.secondary,.text-button) { transform: scale(.98); }
 }
+
+.online-settings { margin-top: 1rem; padding: 1rem 1.25rem; }
+.online-settings summary { cursor: pointer; font-weight: 650; }
+.online-settings form { display: grid; gap: .5rem; }
+.online-settings input { width: 100%; max-width: 36rem; }
+.online-settings .exercise-actions { margin-top: .5rem; }

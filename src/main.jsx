@@ -14,7 +14,8 @@ import {
 } from './storage.js'
 import { Dashboard, LearnSession } from './Learn.jsx'
 import { examDirection, notePairs } from './learning.js'
-import { Assessment, submitTranslation } from './Assessment.jsx'
+import { Assessment } from './Assessment.jsx'
+import { useTranslationCheck } from './OnlineGrading.jsx'
 import { playSound, setSoundsEnabled, soundsEnabled } from './sounds.js'
 import './style.css'
 
@@ -243,7 +244,7 @@ function Practice({ exam, rows, mode, now, busy, onReview, onError, onLibrary })
     {!rows.length && <button className="primary" onClick={onLibrary}>打开句库</button>}
   </div>
 
-  return <Exercise key={active.revision} exam={exam} row={active} now={now} busy={busy} remaining={queue.length}
+  return <Exercise key={`${active.id}:${active.revision}`} exam={exam} row={active} now={now} busy={busy} remaining={queue.length}
     rated={rated} canSkip={queue.length > 1} onError={onError}
     onSkip={() => {
       const index = queue.findIndex((row) => row.id === active.id)
@@ -262,6 +263,7 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
   const [weakPhrase, setWeakPhrase] = useState('')
   const [showHint, setShowHint] = useState(false)
   const [assessment, setAssessment] = useState(null)
+  const { check, checking } = useTranslationCheck()
   const [remember, setRemember] = useState(false)
   const revealed = assessment !== null
   const [engine, setEngine] = useState(null)
@@ -286,7 +288,7 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
     <div className="exercise-body">
       <label className="input-label" htmlFor="translation">你的译文</label>
       <textarea id="translation" lang={exam === '考研' ? 'zh' : 'en'} value={draft} onChange={(event) => setDraft(event.target.value)}
-        readOnly={revealed} rows={4} placeholder={exam === '考研' ? '在这里输入中文…' : '在这里输入英文…'} autoCapitalize="off" autoCorrect="off"
+        readOnly={revealed || checking} rows={4} placeholder={exam === '考研' ? '在这里输入中文…' : '在这里输入英文…'} autoCapitalize="off" autoCorrect="off"
         autoComplete="off" spellCheck={false} maxLength={4000} />
       {showHint && <div className="hint-box" id="phrase-hints">
         <strong>词块提示</strong><ul>{notes.map((note, index) => <li key={index}>{note}</li>)}</ul>
@@ -294,8 +296,8 @@ function Exercise({ exam, row, now, busy, rated, remaining, canSkip, onError, on
       {!revealed && <div className="exercise-actions">
         {notes.length > 0 && <button className="secondary" aria-expanded={showHint} aria-controls={showHint ? 'phrase-hints' : undefined}
           onClick={() => setShowHint(!showHint)}><Lightbulb size={17} aria-hidden="true" />{showHint ? '收起提示' : '词块提示'}</button>}
-        <button className="primary" data-sound="off" onClick={() => setAssessment(submitTranslation(row, draft, exam))}>
-          <Eye size={18} aria-hidden="true" />{draft.trim() ? '检查译文' : '想不起来，看参考'}</button>
+        <button className="primary" data-sound="off" disabled={checking} onClick={() => check(row, draft, exam, setAssessment)}>
+          <Eye size={18} aria-hidden="true" />{checking ? '正在联网批改…' : draft.trim() ? '检查译文' : '想不起来，看参考'}</button>
       </div>}
       {revealed && <>
         <Assessment row={row} result={assessment} exam={exam} onError={onError} />
