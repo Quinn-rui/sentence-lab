@@ -13,10 +13,10 @@ const revise = { verdict: 'revise', feedback: '漏译了时间。', suggestion: 
 
 function fixture(resolution) {
   let queries = []
-  const env = { APP_ORIGIN: origin, GRADER_TOKEN: token, DEEPSEEK_API_KEY: 'fake-provider-key' }
+  const env = { APP_ORIGIN: origin, GRADER_TOKEN: token, DEEPSEEK_API_KEY: 'sk-test-only-0123456789' }
   const worker = createWorker(async (url, options) => {
     assert.equal(url, 'https://api.deepseek.com/chat/completions')
-    assert.equal(options.headers.Authorization, 'Bearer fake-provider-key')
+    assert.equal(options.headers.Authorization, 'Bearer sk-test-only-0123456789')
     queries.push(JSON.parse(options.body))
     if (resolution instanceof Error) throw resolution
     return Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(resolution) } }] })
