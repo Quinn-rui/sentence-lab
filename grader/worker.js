@@ -56,14 +56,21 @@ export const createWorker = (send = fetch) => ({ async fetch(request, env) {
         { role: 'user', content: JSON.stringify({ direction, source, draft }) },
       ], response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, temperature: 0.1, max_tokens: 480 }),
     })
-    if (!completion.ok) return reply(503, { error: 'model_unavailable' })
+    if (!completion.ok) {
+      const status = completion.status
+      const error = status === 401 || status === 403 ? 'provider_auth' : status === 402 ? 'provider_balance' :
+        status === 429 ? 'provider_rate_limit' : status === 400 || status === 404 || status === 422 ? 'provider_request' : 'provider_unavailable'
+      return reply(503, { error })
+    }
     const choice = (await completion.json()).choices?.[0]
     if (choice?.finish_reason !== 'stop') return reply(502, { error: 'output' })
     let data
     try { data = JSON.parse(choice.message.content) } catch { return reply(502, { error: 'output' }) }
     if (!validGrade(data)) return reply(502, { error: 'output' })
     return reply(200, { verdict: data.verdict, feedback: data.feedback, suggestion: data.suggestion })
-  } catch { return reply(503, { error: 'model_unavailable' }) }
+  } catch (error) {
+    return reply(503, { error: error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'provider_timeout' : 'provider_unreachable' })
+  }
 } })
 
 export default createWorker()
