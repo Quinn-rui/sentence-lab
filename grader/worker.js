@@ -28,7 +28,7 @@ async function smallJson(request) {
   return JSON.parse(body + decoder.decode())
 }
 
-export const createWorker = (send = fetch) => ({ async fetch(request, env) {
+export const createWorker = (send = (...args) => globalThis.fetch(...args)) => ({ async fetch(request, env) {
   const origin = request.headers.get('Origin')
   const headers = { 'Cache-Control': 'no-store', Vary: 'Origin' }
   const reply = (code, body) => Response.json(body, { status: code, headers })
@@ -62,14 +62,18 @@ export const createWorker = (send = fetch) => ({ async fetch(request, env) {
         status === 429 ? 'provider_rate_limit' : status === 400 || status === 404 || status === 422 ? 'provider_request' : 'provider_unavailable'
       return reply(503, { error })
     }
-    const choice = (await completion.json()).choices?.[0]
+    let choice
+    try { choice = (await completion.json()).choices?.[0] } catch { return reply(502, { error: 'provider_invalid_response' }) }
     if (choice?.finish_reason !== 'stop') return reply(502, { error: 'output' })
     let data
     try { data = JSON.parse(choice.message.content) } catch { return reply(502, { error: 'output' }) }
     if (!validGrade(data)) return reply(502, { error: 'output' })
     return reply(200, { verdict: data.verdict, feedback: data.feedback, suggestion: data.suggestion })
   } catch (error) {
-    return reply(503, { error: error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'provider_timeout' : 'provider_unreachable' })
+    const name = error?.name
+    const diagnostic = /illegal invocation/i.test(String(error?.message ?? '')) ? 'provider_fetch_binding' :
+      name === 'TypeError' ? 'provider_network_type_error' : 'provider_unreachable'
+    return reply(503, { error: name === 'TimeoutError' || name === 'AbortError' ? 'provider_timeout' : diagnostic })
   }
 } })
 
