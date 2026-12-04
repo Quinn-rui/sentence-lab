@@ -54,3 +54,8 @@ Vite 和 PWA 的服务范围使用 `/sentence-lab/`。如果仓库改名，应�
 ## 快速体验 2.2
 
 在「智能制造与科技创新」中找到科技创新例句，输入 `Technological innovation is a key driver of industrial upgrading and high-quality economic growth.`，点击「检查译文」，应显示「可以，这也是一种正确译法」。
+
+### AI 教练（2.4）
+沿用首页的联网批改配置。支持按主题／目标句型生成单句，提交译文后一次请求同时返回批改与同结构变式；也可生成整篇作文和段落翻译，或粘贴自己的题目。长题可选用最近三个练过的句型。草稿和最近八次批改按题型保存在本机，不进入 FSRS 或句库备份。
+手写照片在浏览器压缩并预览，仅在用户点击发送后提交给 DeepSeek Flash 转写。确认／修改转写结果后再批改，不保存原图。应用仅传当次需要的数据，不发送全部复习记录；不调用搜索和外部图像链接。
+Cloudflare 仍使用相同 Secrets、Pages origin 和 Worker，`/coach` 与 `/grade` 共用每日 100 次的调用保护，按北京时间零点重置。HTTP 不自动重试，每次动作最多一个模型请求。

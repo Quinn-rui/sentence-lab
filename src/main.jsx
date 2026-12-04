@@ -15,6 +15,7 @@ import {
 } from './storage.js'
 import { Dashboard, LearnSession } from './Learn.jsx'
 import { examDirection, notePairs } from './learning.js'
+import { Coach } from './Coach.jsx'
 import { Assessment } from './Assessment.jsx'
 import { useTranslationCheck } from './OnlineGrading.jsx'
 import { playSound, setSoundsEnabled, soundsEnabled } from './sounds.js'
@@ -102,6 +103,7 @@ function App() {
   const selected = examRows.filter((row) => !filter || filter === row.topic)
   const nav = [
     { id: 'home', label: '首页', Icon: Target },
+    { id: 'coach', label: 'AI教练', Icon: Lightbulb },
     { id: 'library', label: '句库', Icon: BookOpen },
     { id: 'backup', label: '数据', Icon: Database },
   ]
@@ -149,7 +151,10 @@ function App() {
         <h1>{message?.error ? '句库暂不可用' : '正在打开句库…'}</h1>
         {message?.error && <button className="primary" onClick={refresh}>重试</button>}
       </section> : page === 'home' ? <Dashboard rows={examRows} now={now} exam={exam} navigate={navigate} />
-      : ['learn', 'mistakes'].includes(page) ? <>
+      : page === 'coach' ? <>
+        <PageTitle title="AI 教练" detail="从单句变式到写作和翻译实战。" Icon={Lightbulb} />
+        <Coach key={exam} exam={exam} onHome={() => navigate('home')} />
+      </> : ['learn', 'mistakes'].includes(page) ? <>
         <PageTitle title={page === 'learn' ? '学习新句' : '词块错题'} detail={page === 'learn' ? '每组最多 5 句，交替练习，从看懂到独立输出。' : '先补词义、拼写或语序，不改变 FSRS 排程。'} Icon={BookOpen} />
         <div className="practice-tools"><TopicSelect value={filter} onChange={setTopic} topics={topics} /></div>
         <LearnSession key={`${exam}:${filter}:${page}`} rows={selected} exam={exam} mode={page} busy={busy}

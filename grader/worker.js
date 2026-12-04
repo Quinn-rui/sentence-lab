@@ -1,4 +1,6 @@
 import { validGrade } from '../src/online-grading.js'
+import { coachInput, coachOutput, imageBodyLimit } from '../src/coach-contract.js'
+import { coachRequest } from './coach.js'
 export { DailyQuota } from './quota.js'
 
 const model = 'deepseek-flash'
@@ -14,7 +16,7 @@ async function authorized(request, secret) {
   const [a, b] = (await Promise.all([hash(value.slice(7)), hash(secret)])).map(bytes => new Uint8Array(bytes))
   return a.reduce((acc, byte, i) => acc | (byte ^ b[i]), 0) === 0
 }
-async function smallJson(request) {
+async function smallJson(request, limit = 26000) {
   const reader = request.body?.getReader()
   if (!reader) throw new Error()
   let length = 0, body = ''
@@ -23,7 +25,7 @@ async function smallJson(request) {
     const { value, done } = await reader.read()
     if (done) break
     length += value.byteLength
-    if (length > 26000) { void reader.cancel(); throw new Error() }
+    if (length > limit) { void reader.cancel(); throw new Error() }
     body += decoder.decode(value, { stream: true })
   }
   return JSON.parse(body + decoder.decode())
@@ -31,20 +33,24 @@ async function smallJson(request) {
 
 export const createWorker = (send = (...args) => globalThis.fetch(...args)) => ({ async fetch(request, env) {
   const origin = request.headers.get('Origin')
-  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin', 'X-Sentence-Lab-Worker': '2.3.1' }
+  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin', 'X-Sentence-Lab-Worker': '2.4.0' }
   const reply = (code, body) => Response.json(body, { status: code, headers })
   if (origin !== env.APP_ORIGIN || !origin) return reply(403, { error: 'origin' })
   headers['Access-Control-Allow-Origin'] = origin
-  if (new URL(request.url).pathname !== '/grade') return reply(404, { error: 'route' })
+  const route = new URL(request.url).pathname
+  const isCoach = route === '/coach'
+  if (!['/grade', '/coach'].includes(route)) return reply(404, { error: 'route' })
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: {
     ...headers, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Authorization, Content-Type',
   } })
   if (request.method !== 'POST') return reply(405, { error: 'method' })
   if (!await authorized(request, env.GRADER_TOKEN)) return reply(401, { error: 'auth' })
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) return reply(415, { error: 'format' })
-  let direction, source, draft
-  try { ({ direction, source, draft } = await smallJson(request)) } catch { return reply(400, { error: 'body' }) }
-  if (!['zh-en', 'en-zh'].includes(direction) || ![source, draft].every(v => typeof v === 'string' && v.trim() && v.length <= 4000)) {
+  let body
+  try { body = await smallJson(request, isCoach ? imageBodyLimit + 1024 : 26000) } catch { return reply(400, { error: 'body' }) }
+  const { direction, source, draft } = body ?? {}
+  const input = isCoach ? coachInput(body) : null
+  if (isCoach ? !input : !['zh-en', 'en-zh'].includes(direction) || ![source, draft].every(v => typeof v === 'string' && v.trim() && v.length <= 4000)) {
     return reply(400, { error: 'input' })
   }
   try {
@@ -58,13 +64,14 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
     } catch { return reply(503, { error: 'quota_unavailable' }) }
     if (reservation.status === 429) return reply(429, { error: 'daily_limit' })
     if (!reservation.ok) return reply(503, { error: 'quota_unavailable' })
+    const task = isCoach ? coachRequest(input) : { rubric, content: JSON.stringify({ direction, source, draft }), temperature: 0.1, tokens: 480 }
     const completion = await send(upstream, {
       method: 'POST', redirect: 'manual',
       headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages: [
-        { role: 'system', content: rubric },
-        { role: 'user', content: JSON.stringify({ direction, source, draft }) },
-      ], response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, temperature: 0.1, max_tokens: 480 }),
+        { role: 'system', content: task.rubric },
+        { role: 'user', content: task.content },
+      ], response_format: { type: 'json_object' }, thinking: { type: 'disabled' }, temperature: task.temperature, max_tokens: task.tokens }),
     })
     if (!completion.ok) {
       const status = completion.status
@@ -78,6 +85,12 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
     if (choice?.finish_reason !== 'stop') return reply(502, { error: 'output' })
     let data
     try { data = JSON.parse(choice.message.content) } catch { return reply(502, { error: 'output' }) }
+    if (isCoach) {
+      const output = coachOutput(input.action, input.mode, data)
+      if (!output || (input.action === 'grade' && input.mode === 'sentence' &&
+        input.prompt.replace(/[\p{P}\s]/gu, '').toLowerCase() === output.variant.replace(/[\p{P}\s]/gu, '').toLowerCase())) return reply(502, { error: 'output' })
+      return reply(200, output)
+    }
     if (!validGrade(data)) return reply(502, { error: 'output' })
     return reply(200, { verdict: data.verdict, feedback: data.feedback, suggestion: data.suggestion })
   } catch (error) {
