@@ -30,7 +30,7 @@ async function smallJson(request) {
 
 export const createWorker = (send = (...args) => globalThis.fetch(...args)) => ({ async fetch(request, env) {
   const origin = request.headers.get('Origin')
-  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin' }
+  const headers = { 'Cache-Control': 'no-store', Vary: 'Origin', 'X-Sentence-Lab-Worker': '2.3-r4' }
   const reply = (code, body) => Response.json(body, { status: code, headers })
   if (origin !== env.APP_ORIGIN || !origin) return reply(403, { error: 'origin' })
   headers['Access-Control-Allow-Origin'] = origin
@@ -48,9 +48,11 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
   }
   try {
     if (!env.DEEPSEEK_API_KEY) return reply(503, { error: 'not_configured' })
+    const apiKey = env.DEEPSEEK_API_KEY.trim()
+    if (!/^sk-[A-Za-z0-9_-]{16,200}$/.test(apiKey)) return reply(503, { error: 'provider_key_format' })
     const completion = await send(upstream, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
-      headers: { Authorization: 'Bearer ' + env.DEEPSEEK_API_KEY, 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages: [
         { role: 'system', content: rubric },
         { role: 'user', content: JSON.stringify({ direction, source, draft }) },
@@ -71,8 +73,13 @@ export const createWorker = (send = (...args) => globalThis.fetch(...args)) => (
     return reply(200, { verdict: data.verdict, feedback: data.feedback, suggestion: data.suggestion })
   } catch (error) {
     const name = error?.name
-    const diagnostic = /illegal invocation/i.test(String(error?.message ?? '')) ? 'provider_fetch_binding' :
-      name === 'TypeError' ? 'provider_network_type_error' : 'provider_unreachable'
+    const details = String(error?.message ?? '')
+    const diagnostic = /illegal invocation/i.test(details) ? 'provider_fetch_binding' :
+      /timeout|aborted/i.test(details) ? 'provider_timeout' :
+      /tls|certificate|ssl/i.test(details) ? 'provider_tls' :
+      /dns|err_name|resolve|enotfound/i.test(details) ? 'provider_dns' :
+      /connect|network|socket|fetch/i.test(details) ? 'provider_network' :
+      name === 'TypeError' ? 'provider_network_type_error' : 'provider_runtime_error'
     return reply(503, { error: name === 'TimeoutError' || name === 'AbortError' ? 'provider_timeout' : diagnostic })
   }
 } })
