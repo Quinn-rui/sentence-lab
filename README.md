@@ -50,3 +50,7 @@ GitHub Pages 启用后，在 iPhone 的 Safari 打开页面，选择「分享」
 Vite 和 PWA 的服务范围使用 `/sentence-lab/`。如果仓库改名，应同步更新 Vite 的 `base` 和 service worker 导航回退路径。
 
 [GitHub Pages 自定义工作流文档](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
+
+## 快速体验 2.2
+
+在「智能制造与科技创新」中找到科技创新例句，输入 `Technological innovation is a key driver of industrial upgrading and high-quality economic growth.`，点击「检查译文」，应显示「可以，这也是一种正确译法」。
