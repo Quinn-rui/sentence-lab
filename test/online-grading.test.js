@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorker } from '../grader/worker.js'
+import { DailyQuota, quotaDay, takeSlot } from '../grader/quota.js'
 import { onlineGrade, validateConfig } from '../src/online-grading.js'
 
 const origin = 'https://quinn-rui.github.io'
@@ -11,9 +12,11 @@ const draft = 'In recent years, manufacturing has made extensive use of energy s
 const good = { verdict: 'correct', feedback: '语义完整，主动表达自然。', suggestion: '' }
 const revise = { verdict: 'revise', feedback: '漏译了时间。', suggestion: row.en }
 
-function fixture(resolution) {
+function fixture(resolution, quotaStatus = 204) {
   let queries = []
-  const env = { APP_ORIGIN: origin, GRADER_TOKEN: token, DEEPSEEK_API_KEY: 'sk-test-only-0123456789' }
+  const env = { APP_ORIGIN: origin, GRADER_TOKEN: token, DEEPSEEK_API_KEY: 'sk-test-only-0123456789',
+    GRADER_QUOTA: { idFromName: name => name, get: () => ({ fetch: async () => new Response(null, { status: quotaStatus }) }) },
+  }
   const worker = createWorker(async (url, options) => {
     assert.equal(url, 'https://api.deepseek.com/chat/completions')
     assert.equal(options.headers.Authorization, 'Bearer sk-test-only-0123456789')
@@ -41,7 +44,7 @@ test('supports reverse direction, separates revision from uncertainty, and handl
   assert.equal(JSON.parse(queries[0].messages[1].content).source, row.en)
   assert.equal((await onlineGrade({ endpoint, token }, row, draft, '六级', undefined,
     fixture({ ...good, verdict: 'uncertain' }).request)).state, 'uncertain')
-  await assert.rejects(onlineGrade({ endpoint, token }, row, draft, '六级', undefined, fixture(new Error()).request), /暂不可用/)
+  await assert.rejects(onlineGrade({ endpoint, token }, row, draft, '六级', undefined, fixture(new Error()).request), /服务暂不可用/)
 })
 
 test('server requires a private access code and valid input; rejects malformed model replies', async () => {
@@ -57,4 +60,27 @@ test('server requires a private access code and valid input; rejects malformed m
   assert.equal(validateConfig('https://workers.dev.malicious.example', token), null)
   assert.equal(validateConfig('https://evil.example@grader.example.workers.dev/', token), null)
   assert.deepEqual(validateConfig('https://grader.example.workers.dev', token), { endpoint, token })
+})
+
+
+test('quota limits are enforced before touching DeepSeek and reset on China midnight', async () => {
+  assert.equal(takeSlot({ day: '2026-12-04', count: 100 }, '2026-12-04'), null)
+  assert.deepEqual(takeSlot({ day: '2026-12-04', count: 100 }, '2026-12-05'), { day: '2026-12-05', count: 1 })
+  assert.equal(quotaDay(Date.parse('2026-12-04T15:59:59Z')), '2026-12-04')
+  assert.equal(quotaDay(Date.parse('2026-12-04T16:00:00Z')), '2026-12-05')
+  const blocked = fixture(good, 429)
+  await assert.rejects(onlineGrade({ endpoint, token }, row, draft, '六级', undefined, blocked.request), /已达 100 次/)
+  assert.equal(blocked.queries.length, 0)
+  const state = { stored: undefined }
+  const quota = new DailyQuota({ storage: { transaction: f => f({ get: () => state.stored, put: (_, v) => { state.stored = v } }) } })
+  for (let i = 0; i < 100; i++) assert.equal((await quota.fetch(new Request('https://quota.internal/reserve', {method:'POST'}))).status, 204)
+  assert.equal((await quota.fetch(new Request('https://quota.internal/reserve', {method:'POST'}))).status, 429)
+  assert.deepEqual(Object.keys(state.stored).sort(), ['count','day'])
+})
+
+test('balance and timeout errors have distinct user guidance without treating the answer as wrong', async () => {
+  const check = error => onlineGrade({ endpoint, token }, row, draft, '六级', undefined, () =>
+    Promise.resolve(Response.json({ error }, { status: 503 })))
+  await assert.rejects(check('provider_balance'), /余额不足/)
+  await assert.rejects(check('provider_timeout'), /及时返回/)
 })

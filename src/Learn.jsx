@@ -19,7 +19,7 @@ export function Dashboard({ rows, exam, now, navigate }) {
   const mistakes = rows.flatMap(pendingMistakes).length
   return <>
     <div className="page-header">
-      <div><span className="edition">SENTENCE LAB · 2.3</span><h1>今天想练什么？</h1>
+      <div><span className="edition">SENTENCE LAB · 2.3.1</span><h1>今天想练什么？</h1>
         <p>{exam} · {examDirection(exam)}。先学会一句，再把它变成自己会用的表达。</p></div>
       <div className="page-emblem"><BookOpen size={34} aria-hidden="true" /></div>
     </div>

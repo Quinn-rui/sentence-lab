@@ -29,8 +29,8 @@ const englishEquivalents = [
 
 function surface(text, chinese) {
   const clean = text.normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'").replace(/[‐‑–]/g, '-').trim()
-    .replace(/[.!?。！？]+$/u, '').trim().replace(/\s+/gu, ' ')
-  return chinese ? clean.replace(/[\s，,、。；;：:“”"「」‘’!?！？]+/gu, '') : clean.replace(/ \s*,\s*/g, ', ')
+    .replace(/[.!。！]+$/u, '').trim().replace(/\s+/gu, ' ')
+  return chinese ? clean.replace(/[\s，,、。；;：:“”"「」‘’!！]+/gu, '') : clean.replace(/ \s*,\s*/g, ', ')
 }
 
 function canonical(text, chinese) {

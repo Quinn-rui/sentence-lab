@@ -10,7 +10,8 @@ import {
   dates, intervalLabel, isDue, isNew, queueFor, ratings, scheduler, statusNames,
 } from './review.js'
 import {
-  deleteSentence, downloadBackup, loadSentences, readBackup, recordReview, recordMistake, restoreBackup, saveSentence,
+  deleteSentence, downloadBackup, getRestoreSnapshot, loadSentences, mergeBackup, readBackup,
+  recordReview, recordMistake, restoreBackup, saveSentence,
 } from './storage.js'
 import { Dashboard, LearnSession } from './Learn.jsx'
 import { examDirection, notePairs } from './learning.js'
@@ -428,7 +429,13 @@ function Editor({ row, topics, busy, close, onSubmit }) {
 
 function Backup({ busy, run, offlineReady }) {
   const [incoming, setIncoming] = useState(null)
+  const [hasSnapshot, setHasSnapshot] = useState(false)
   const input = useRef(null)
+  useEffect(() => {
+    let active = true
+    getRestoreSnapshot().then(snapshot => { if (active) setHasSnapshot(Boolean(snapshot)) }, () => {})
+    return () => { active = false }
+  }, [])
   return <>
     <div className="backup-grid">
       <section className="panel backup-card"><span className="empty-icon"><Download size={22} aria-hidden="true" /></span>
@@ -436,13 +443,18 @@ function Backup({ busy, run, offlineReady }) {
         <button className="primary" disabled={busy} onClick={() => run(downloadBackup, '已生成备份文件。', false)}>下载 JSON</button>
       </section>
       <section className="panel backup-card"><span className="empty-icon"><FileUp size={22} aria-hidden="true" /></span>
-        <h2>恢复备份</h2><p>从备份恢复句库和复习进度。恢复将覆盖当前设备的数据。</p>
+        <h2>恢复备份</h2><p>可只导入新句，保留本机进度；也可完整恢复。完整恢复前会自动保留一份本机备份。</p>
         <input ref={input} type="file" accept=".json,application/json" hidden onChange={(event) => {
           const file = event.currentTarget.files[0]
           event.currentTarget.value = ''
           if (file) void run(async () => setIncoming(await readBackup(file)), null, false)
         }} />
         <button className="secondary" disabled={busy} onClick={() => input.current.click()}>选择 JSON</button>
+        {hasSnapshot && <button className="text-button" disabled={busy} onClick={() => run(async () => {
+          const snapshot = await getRestoreSnapshot()
+          if (!snapshot) throw new Error('没有找到恢复前的备份。')
+          await downloadBackup(snapshot)
+        }, '已下载覆盖前的备份。', false)}>下载覆盖前的备份</button>}
       </section>
     </div>
     <section className="panel install">
@@ -450,13 +462,19 @@ function Backup({ busy, run, offlineReady }) {
       <p>在 Safari 中打开网站，点「分享」→「添加到主屏幕」。首次联网加载后，可离线使用句库和练习。朗读取决于设备提供的语音。</p>
       {offlineReady && <p className="muted" role="status">已缓存网页，可离线打开。</p>}
     </section>
-    {incoming && <Modal title="用备份覆盖当前数据？" close={() => setIncoming(null)} busy={busy}>
-      <p>备份包含 {incoming.length} 条句子。恢复会替换当前句库和评分记录。</p>
+    {incoming && <Modal title="怎么导入这份备份？" close={() => setIncoming(null)} busy={busy}>
+      <p>备份有 {incoming.length} 条。只导入新句会跳过重复项，不会合并这些句子的两端复习记录。完整恢复则替换整套数据。</p>
       <div className="modal-actions">
         <button className="secondary" disabled={busy} onClick={() => setIncoming(null)}>取消</button>
         <button className="primary" disabled={busy} onClick={async () => {
-          if (await run(() => restoreBackup(incoming), '已恢复句库和学习进度。')) setIncoming(null)
-        }}>确认恢复</button>
+          if (await run(() => mergeBackup(incoming), '已导入新句，本机记录未覆盖。')) setIncoming(null)
+        }}>只导入新句</button>
+        <button className="secondary danger" disabled={busy} onClick={async () => {
+          if (await run(() => restoreBackup(incoming), '已恢复；覆盖前的数据已自动留存。')) {
+            setHasSnapshot(true)
+            setIncoming(null)
+          }
+        }}>完整恢复（覆盖）</button>
       </div>
     </Modal>}
   </>

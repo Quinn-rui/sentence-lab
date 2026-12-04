@@ -37,7 +37,21 @@ export async function onlineGrade(config, row, draft, exam, signal, request = fe
     body: JSON.stringify({ direction, source, draft: draft.trim() }),
   })
   if (response.status === 401) throw new Error('批改访问码不正确，请在首页检查设置。')
-  if (!response.ok) throw new Error('联网批改暂不可用。此处只显示离线检查结果。')
+  if (!response.ok) {
+    const code = await response.json().then(data => data?.error, () => null)
+    const issues = {
+      daily_limit: '今天的联网批改已达 100 次，明天可继续。',
+      not_configured: '批改服务还没有配置 DeepSeek 密钥。',
+      provider_key_format: '批改服务的 DeepSeek 密钥格式不正确。',
+      provider_auth: 'DeepSeek 没有认可服务的密钥，请检查后端配置。',
+      provider_balance: 'DeepSeek API 余额不足，请检查开放平台的余额。',
+      provider_rate_limit: 'DeepSeek 暂时限流，请稍后再试。',
+      provider_request: 'DeepSeek 没接受本次请求，请稍后再试。',
+      quota_unavailable: '用量计数暂不可用，已暂停联网以避免超额。',
+      provider_timeout: 'DeepSeek 没能及时返回结果。',
+    }
+    throw new Error('联网批改：' + (issues[code] ?? '服务暂不可用。') + ' 此处只显示离线结果。')
+  }
   const data = await response.json()
   if (!validGrade(data)) throw new Error('未收到有效的联网批改结果。')
   return { state: data.verdict === 'correct' ? 'online-correct' :

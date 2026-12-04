@@ -155,13 +155,19 @@ export async function recordReview(row, grade, weakPhrase, rememberVariant) {
   })
 }
 
-export async function downloadBackup() {
-  const rows = await loadSentences()
+const recoveryKey = 'before-last-restore'
+
+export async function getRestoreSnapshot() {
+  return (await db()).get('meta', recoveryKey)
+}
+
+export async function downloadBackup(snapshot) {
+  const rows = snapshot?.rows ?? await loadSentences()
   const backup = { format: schema, version: 2, model: 'FSRS-7', sentences: rows }
   const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `sentence-lab-${new Date().toISOString().slice(0, 10)}.json`
+  anchor.download = `sentence-lab-${snapshot ? 'before-restore-' : ''}${new Date().toISOString().slice(0, 10)}.json`
   document.body.append(anchor)
   anchor.click()
   anchor.remove()
@@ -234,10 +240,35 @@ export async function readBackup(file) {
   return parseBackup(raw)
 }
 
+function sentenceKey(row) {
+  return JSON.stringify([row.topic.startsWith('考研·'), row.zh.normalize('NFKC'), row.en.normalize('NFKC')])
+}
+
+export async function mergeBackup(rows) {
+  const database = await db()
+  const tx = database.transaction('sentences', 'readwrite')
+  const store = tx.store
+  const existing = await store.getAll()
+  const ids = new Set(existing.map(row => row.id))
+  const keys = new Set(existing.map(sentenceKey))
+  let added = 0
+  for (const row of rows) {
+    const key = sentenceKey(row)
+    if (ids.has(row.id) || keys.has(key)) continue
+    await store.add(row)
+    ids.add(row.id)
+    keys.add(key)
+    added++
+  }
+  await tx.done
+  return { added, skipped: rows.length - added }
+}
+
 export async function restoreBackup(rows) {
   const database = await db()
   const tx = database.transaction(['sentences', 'meta'], 'readwrite')
   const store = tx.objectStore('sentences')
+  await tx.objectStore('meta').put({ date: new Date().toISOString(), rows: await store.getAll() }, recoveryKey)
   await store.clear()
   await Promise.all(rows.map((row) => store.add(row)))
   await tx.objectStore('meta').put(true, 'seeded')

@@ -9,3 +9,11 @@ APP_ORIGIN = "https://quinn-rui.github.io"
 
 [observability]
 enabled = false
+
+[[durable_objects.bindings]]
+name = "GRADER_QUOTA"
+class_name = "DailyQuota"
+
+[[migrations]]
+tag = "daily-quota-v1"
+new_sqlite_classes = ["DailyQuota"]

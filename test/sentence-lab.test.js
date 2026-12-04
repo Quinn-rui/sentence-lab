@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Rating, State } from 'ts-fsrs'
 import { queueFor, scheduleReview, scheduler } from '../src/review.js'
-import { deleteSentence, loadSentences, parseBackup, recordReview, restoreBackup, saveSentence } from '../src/storage.js'
+import { deleteSentence, getRestoreSnapshot, loadSentences, mergeBackup, parseBackup, recordReview, restoreBackup, saveSentence } from '../src/storage.js'
 
 const rawBackup = (sentences) => JSON.parse(JSON.stringify({
   format: 'sentence-lab-backup', version: 1, model: 'FSRS-7', sentences,
@@ -73,4 +73,23 @@ test('25 sentences seed once and reviews survive reload and backup restoration',
   assert.notEqual(restored.revision, studied.revision)
   await restoreBackup(parseBackup(rawBackup([])))
   assert.deepEqual(await loadSentences(), [])
+})
+
+
+test('merge keeps local cards and full restore retains the previous database', async () => {
+  await saveSentence({ zh: 'Local example', en: 'Keep the local sentence.', topic: 'Backups', notes: 'local' })
+  const original = await loadSentences()
+  const current = original[0]
+  const engine = await scheduler
+  const added = { ...current, id: 'backup-new-test', zh: '只存在于备份的新句子。', en: 'This is a new line from the backup.',
+    card: engine.newCard({ cardId: 'backup-new-test', now: new Date() }), history: [] }
+  const conflicting = { ...current, notes: 'do not overwrite local notes' }
+  const report = await mergeBackup([conflicting, added, { ...added, id: 'duplicate-different-id' }])
+  assert.deepEqual(report, { added: 1, skipped: 2 })
+  const merged = await loadSentences()
+  assert.equal(merged.find(row => row.id === current.id).notes, current.notes)
+  assert.equal(merged.length, original.length + 1)
+  await restoreBackup(original)
+  assert.equal((await getRestoreSnapshot()).rows.length, merged.length)
+  assert.equal((await loadSentences()).length, original.length)
 })

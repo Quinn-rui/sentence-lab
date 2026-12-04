@@ -60,3 +60,11 @@ test('remembered answers are per prompt, back up, and do not change existing sch
   delete snapshot.sentences[0].variants
   assert.deepEqual(parseBackup(snapshot)[0].card, row.card)
 })
+
+
+test('ignores cosmetic punctuation without mistaking a question for an assertion', () => {
+  const row = { en: 'He will be back tomorrow.', zh: '他明天会回来。', topic: '日常' }
+  assert.equal(assessTranslation(row, 'He will be back tomorrow', '六级').state, 'reference')
+  assert.equal(assessTranslation(row, 'He will be back tomorrow?', '六级').state, 'uncertain')
+  assert.equal(assessTranslation(row, '他明天会回来？', '考研').state, 'uncertain')
+})
