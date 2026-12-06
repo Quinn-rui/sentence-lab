@@ -30,6 +30,7 @@ function CoachPractice({ exam, mode, onHome }) {
   const [topic, setTopic] = useState('')
   const [wanted, setWanted] = useState('')
   const [busy, setBusy] = useState('')
+  const [promptShown, setPromptShown] = useState(0)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [storageOK, setStorageOK] = useState(true)
@@ -38,6 +39,8 @@ function CoachPractice({ exam, mode, onHome }) {
   const active = useRef(null)
   const input = useRef(null)
   const resultRegion = useRef(null)
+  const buttonStatus = useRef(null)
+  const promptRegion = useRef(null)
   const config = gradingConfig()
   const logKey = key(exam, mode + ':log')
   const [log, setLog] = useState(() => load(logKey, []))
@@ -47,6 +50,12 @@ function CoachPractice({ exam, mode, onHome }) {
   const direction = mode === 'essay' ? '英文写作' : exam === '六级' ? '中译英' : '英译汉'
   useEffect(() => () => { active.current?.abort(); active.current = null }, [])
   useEffect(() => { if (result) resultRegion.current?.focus() }, [result])
+  useEffect(() => {
+    if (promptShown) promptRegion.current?.scrollIntoView({ block: 'center' })
+  }, [promptShown])
+  useEffect(() => {
+    if (error) buttonStatus.current?.scrollIntoView({ block: 'nearest' })
+  }, [error])
   function write(next) {
     setState(next)
     setStorageOK(save(key(exam, mode), next))
@@ -76,19 +85,24 @@ function CoachPractice({ exam, mode, onHome }) {
     if (!config) throw new Error('请先到首页设置联网批改。')
     return requestCoach(config, { ...payload, exam, mode }, signal)
   }
-  function start(q, f, isCustom = false) {
+  function start(q, f, isCustom = false, revealPrompt = false) {
     setPhotoData('')
     write({ ...empty, prompt: q, focus: f, custom: isCustom })
-    requestAnimationFrame(() => input.current?.focus())
+    if (revealPrompt) setPromptShown(count => count + 1)
+    else requestAnimationFrame(() => input.current?.focus())
   }
   function replaceOK() {
     return !!result || !draft.trim() || window.confirm('当前未交卷的答案会被替换。确定换题？')
   }
   function generate() {
+    if (!config) {
+      setError('AI 出题尚未连接。请去首页检查「联网批改」设置。')
+      return
+    }
     if (!replaceOK()) return
     void run('出题中…', async signal => {
       const data = await send({ action: 'generate', topic, focus: mode === 'sentence' ? wanted : '', recent: mode !== 'sentence' && useRecent ? recent : [] }, signal)
-      return () => start(data.prompt, data.focus)
+      return () => start(data.prompt, data.focus, false, true)
     })
   }
   function submit(event) {
@@ -144,14 +158,21 @@ function CoachPractice({ exam, mode, onHome }) {
     {mode !== 'sentence' && recent.length > 0 && <label className="coach-check"><input type="checkbox" checked={useRecent} disabled={!!busy} onChange={e => setUseRecent(e.target.checked)} />
       用最近练过的句型出题：{recent.join('、')}</label>}
     <div className="exercise-actions">
-      <button type="button" className="primary" disabled={!config || !!busy} onClick={generate}>{prompt ? 'AI 换一题' : 'AI 出题'}</button>
+      <button type="button" className="primary" disabled={!!busy} aria-busy={busy === '出题中…'} onClick={generate}>
+        {busy === '出题中…' ? '正在出题…' : prompt ? 'AI 换一题' : 'AI 出题'}
+      </button>
       <button type="button" className="secondary" disabled={!!busy} onClick={() => { if (replaceOK()) start('', '', true) }}>用我自己的题</button>
+    </div>
+    <div ref={buttonStatus}>
+      {busy && <p role="status">{busy === '出题中…' ? '正在联系 AI 出题，请稍候。' : busy}</p>}
+      {note && <p role="status">{note}</p>}
+      {error && <p role="alert" className="notice error">{error}</p>}
     </div>
     <p className="muted coach-disclosure">AI 生成的是模拟练习，不是真题或押题。出题和交卷时会把相关题目、答案或所选句型发送至 DeepSeek；不上传整份句库和复习记录。</p>
     {(prompt || custom) && <form onSubmit={submit} className="coach-form">
       {custom ? <label>题目<textarea rows={3} maxLength={2400} value={prompt} readOnly={!!busy} placeholder="粘贴作文要求或要翻译的原文"
         onChange={e => write({ ...state, prompt: e.target.value, result: null })} /></label> :
-        <div className="hint-box coach-prompt"><strong>题目</strong><p>{prompt}</p></div>}
+        <div ref={promptRegion} className="hint-box coach-prompt"><strong>题目</strong><p>{prompt}</p></div>}
       {coachWordRange(mode, exam) && !custom && <p className="muted">练习篇幅：{coachWordRange(mode, exam)}</p>}
       <label>{photo ? '核对照片转写后的答案' : '你的答案'}<textarea ref={input} rows={mode === 'sentence' ? 4 : 9} maxLength={mode === 'sentence' ? 900 : 4000}
         value={draft} placeholder={direction === '英译汉' ? '输入你的中文译文…' : 'Write your answer here…'} readOnly={!!busy}
@@ -173,9 +194,6 @@ function CoachPractice({ exam, mode, onHome }) {
         </>}
       </details>}
     </form>}
-    {busy && <p role="status">{busy}</p>}
-    {note && <p role="status">{note}</p>}
-    {error && <p role="alert" className="notice error">{error}</p>}
     {!storageOK && <p role="alert">此浏览器未能保存草稿，离开页面前请复制答案。</p>}
     {result && <section className="hint-box coach-result" ref={resultRegion} tabIndex={-1} aria-label="批改结果">
       <h3>{resultLabels[result.verdict]} <small className="muted">· AI 反馈</small></h3>
