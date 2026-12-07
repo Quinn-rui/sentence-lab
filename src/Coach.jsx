@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { gradingConfig } from './online-grading.js'
+import { gradingConfig, onlineGrade } from './online-grading.js'
 import { coachModes, coachWordRange } from './coach-contract.js'
 import { photoForCoach, requestCoach } from './coach-api.js'
 import { playSound } from './sounds.js'
@@ -138,6 +138,23 @@ function CoachPractice({ exam, mode, onHome }) {
       }
     })
   }
+  function submitBasic() {
+    if (!config || mode !== 'sentence' || !prompt.trim() || !draft.trim()) return
+    void run('批改中…', async signal => {
+      const grade = await onlineGrade(config, { zh: prompt, en: prompt }, draft, exam, signal)
+      const data = {
+        verdict: grade.state === 'online-correct' ? 'correct' : grade.state === 'online-revise' ? 'revise' : 'uncertain',
+        ...grade.online, points: [], focus: '', variant: '', basic: true,
+      }
+      return () => {
+        write({ ...state, result: data, photo: false })
+        const nextLog = [{ prompt, draft, result: data }, ...log.filter(entry => entry.prompt !== prompt || entry.draft !== draft)].slice(0, 8)
+        setLog(nextLog)
+        save(logKey, nextLog)
+        playSound(data.verdict === 'correct' ? 'correct' : data.verdict === 'revise' ? 'incorrect' : 'neutral')
+      }
+    })
+  }
   function choosePhoto(event) {
     const file = event.currentTarget.files?.[0]
     event.currentTarget.value = ''
@@ -198,6 +215,9 @@ function CoachPractice({ exam, mode, onHome }) {
       </div>
       {busy === '批改中…' && <p role="status">正在等待 AI 批改。{mode === 'sentence' ? '最多等 30 秒。' : '最多等 55 秒。'}</p>}
       {gradeError && <p role="alert" className="notice error">{gradeError}</p>}
+      {mode === 'sentence' && gradeError.includes('结果不完整') && <div className="exercise-actions">
+        <button type="button" className="secondary" disabled={!!busy || !config || !draft.trim() || !prompt.trim()} onClick={submitBasic}>只批改这句（不出下一题）</button>
+      </div>}
       {mode !== 'sentence' && <details className="coach-photo" open={photoData ? true : undefined}>
         <summary>上传手写照片</summary>
         <p className="muted">一张一页。请裁掉姓名、学号等个人信息。只有点「发送并转写」才会把压缩照片发给 DeepSeek；应用不保存照片。</p>
@@ -213,7 +233,7 @@ function CoachPractice({ exam, mode, onHome }) {
     </form>}
     {!storageOK && <p role="alert">此浏览器未能保存草稿，离开页面前请复制答案。</p>}
     {result && <section className="hint-box coach-result" ref={resultRegion} tabIndex={-1} aria-label="批改结果">
-      <h3>{resultLabels[result.verdict]} <small className="muted">· AI 反馈</small></h3>
+      <h3>{resultLabels[result.verdict]} <small className="muted">· {result.basic ? '仅批改本句' : 'AI 反馈'}</small></h3>
       <p>{result.feedback}</p>
       {result.points.length > 0 && <ul>{result.points.map((point, i) => <li key={i}>{point}</li>)}</ul>}
       {result.suggestion && <p><strong>参考改法：</strong>{result.suggestion}</p>}
