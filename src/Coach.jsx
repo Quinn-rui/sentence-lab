@@ -32,6 +32,7 @@ function CoachPractice({ exam, mode, onHome }) {
   const [busy, setBusy] = useState('')
   const [promptShown, setPromptShown] = useState(0)
   const [note, setNote] = useState('')
+  const [gradeError, setGradeError] = useState('')
   const [error, setError] = useState('')
   const [storageOK, setStorageOK] = useState(true)
   const [useRecent, setUseRecent] = useState(true)
@@ -60,22 +61,35 @@ function CoachPractice({ exam, mode, onHome }) {
     setState(next)
     setStorageOK(save(key(exam, mode), next))
   }
+  function stopGrade() {
+    const ctl = active.current
+    if (!ctl || busy !== '批改中…') return
+    active.current = null
+    setBusy('')
+    setGradeError('已停止等待。答案仍在，可以手动重试。')
+    ctl.abort()
+  }
   async function run(label, work) {
     if (active.current) return
     const ctl = new AbortController()
+    const grading = label === '批改中…'
+    const report = grading ? setGradeError : setError
     active.current = ctl
-    setBusy(label); setError(''); setNote('')
-    const timer = setTimeout(() => ctl.abort(), 55000)
+    setBusy(label); setError(''); setGradeError(''); setNote('')
+    const timer = setTimeout(() => {
+      if (active.current === ctl) {
+        active.current = null
+        setBusy('')
+        report(grading ? '批改超时。答案仍在，可以手动重试。' : '等候超时，可以手动重试。')
+      }
+      ctl.abort()
+    }, grading && mode === 'sentence' ? 30000 : 55000)
     try {
       const finish = await work(ctl.signal)
-      if (active.current === ctl) {
-        if (ctl.signal.aborted) setError('等候超时。可以重试，不用重新输入答案。')
-        else finish?.()
-      }
+      if (active.current === ctl) finish?.()
     } catch (e) {
       if (active.current !== ctl) return
-      setError(ctl.signal.aborted ? '等候超时。你的答案没有丢，可以重试。' :
-        e instanceof TypeError ? '网络暂不可用。请检查网络后重试。' : e.message)
+      report(e instanceof TypeError ? '网络暂不可用。请检查网络后重试。' : e.message)
     } finally {
       clearTimeout(timer)
       if (active.current === ctl) { active.current = null; setBusy('') }
@@ -164,7 +178,7 @@ function CoachPractice({ exam, mode, onHome }) {
       <button type="button" className="secondary" disabled={!!busy} onClick={() => { if (replaceOK()) start('', '', true) }}>用我自己的题</button>
     </div>
     <div ref={buttonStatus}>
-      {busy && <p role="status">{busy === '出题中…' ? '正在联系 AI 出题，请稍候。' : busy}</p>}
+      {busy && busy !== '批改中…' && <p role="status">{busy === '出题中…' ? '正在联系 AI 出题，请稍候。' : busy}</p>}
       {note && <p role="status">{note}</p>}
       {error && <p role="alert" className="notice error">{error}</p>}
     </div>
@@ -179,8 +193,11 @@ function CoachPractice({ exam, mode, onHome }) {
         onChange={e => write({ ...state, draft: e.target.value, result: null })} /></label>
       {photo && <p className="hint-box">请对照原稿确认。看不清的地方请手动补上，系统不会直接给照片打分。</p>}
       <div className="exercise-actions">
-        <button type="submit" className="primary" data-sound="off" disabled={!!busy || !config || !draft.trim() || !prompt.trim()}>交卷并批改</button>
+        <button type="submit" className="primary" data-sound="off" aria-busy={busy === '批改中…'} disabled={!!busy || !config || !draft.trim() || !prompt.trim()}>{busy === '批改中…' ? '正在批改…' : '交卷并批改'}</button>
+        {busy === '批改中…' && <button type="button" className="secondary" onClick={stopGrade}>停止等待</button>}
       </div>
+      {busy === '批改中…' && <p role="status">正在等待 AI 批改。{mode === 'sentence' ? '最多等 30 秒。' : '最多等 55 秒。'}</p>}
+      {gradeError && <p role="alert" className="notice error">{gradeError}</p>}
       {mode !== 'sentence' && <details className="coach-photo" open={photoData ? true : undefined}>
         <summary>上传手写照片</summary>
         <p className="muted">一张一页。请裁掉姓名、学号等个人信息。只有点「发送并转写」才会把压缩照片发给 DeepSeek；应用不保存照片。</p>
