@@ -2,6 +2,7 @@ import { openDB } from 'idb'
 import { State } from 'ts-fsrs'
 import { seed } from './seed.js'
 import { extraSeed } from './extra.js'
+import { essaySeed } from './essay.js'
 import { ratings, scheduleReview, scheduler } from './review.js'
 import { mistakeKinds } from './learning.js'
 
@@ -11,6 +12,7 @@ const scheduleStatusByState = new Map([
 ])
 const token = () => crypto.randomUUID()
 const schema = 'sentence-lab-backup'
+const essaySeedKey = 'cet6-writing-v1'
 let connection
 
 function db() {
@@ -53,6 +55,18 @@ export async function loadSentences() {
     const now = new Date()
     await Promise.all(extraSeed.map((fields, index) => rows.add(makeRow(engine, fields, 1000 + index, now))))
     await meta.put(true, 'extra-v1')
+  }
+  if (!(await meta.get(essaySeedKey))) {
+    const existing = await rows.getAll()
+    const ids = new Set(existing.map(row => row.id))
+    const keys = new Set(existing.map(sentenceKey))
+    const now = new Date()
+    await Promise.all(essaySeed.map((fields, index) =>
+      ids.has(fields.id) || keys.has(sentenceKey(fields))
+        ? undefined
+        : rows.add(makeRow(engine, fields, 2000 + index, now)),
+    ))
+    await meta.put(true, essaySeedKey)
   }
   const result = await rows.getAll()
   await tx.done
@@ -273,5 +287,6 @@ export async function restoreBackup(rows) {
   await Promise.all(rows.map((row) => store.add(row)))
   await tx.objectStore('meta').put(true, 'seeded')
   await tx.objectStore('meta').put(true, 'extra-v1')
+  await tx.objectStore('meta').put(true, essaySeedKey)
   await tx.done
 }
