@@ -38,6 +38,9 @@ export function Dashboard({ rows, exam, now, navigate }) {
     </div>
     <section className="panel weak-entry"><div><h2>词块错题</h2><p className="muted">待补 {mistakes} 项 · 单独练，不改复习排程</p></div>
       <button className="secondary" onClick={() => navigate('mistakes')}>去巩固</button></section>
+    {exam === '六级' && <section className="panel weak-entry"><div><h2>六级词汇快测</h2>
+      <p className="muted">每轮 10 题 · 随机换题 · 错题回练</p></div>
+      <button className="secondary" onClick={() => navigate('cet6-quick')}>去测词汇 <ArrowRight size={16} aria-hidden="true" /></button></section>}
     <OnlineGradingSettings />
   </>
 }

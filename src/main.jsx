@@ -17,6 +17,7 @@ import { Dashboard, LearnSession } from './Learn.jsx'
 import { examDirection, notePairs } from './learning.js'
 import { Coach } from './Coach.jsx'
 import { Assessment } from './Assessment.jsx'
+import { Cet6QuickQuiz } from './Cet6QuickQuiz.jsx'
 import { useTranslationCheck } from './OnlineGrading.jsx'
 import { playSound, setSoundsEnabled, soundsEnabled } from './sounds.js'
 import './style.css'
@@ -129,7 +130,7 @@ function App() {
             if (!soundOn) playSound('tap')
           }}>{soundOn ? <Volume2 size={17} aria-hidden="true" /> : <VolumeX size={17} aria-hidden="true" />}<span>音效</span></button>
         <nav aria-label="主导航">
-          {nav.map(({ id, label, Icon }) => <button key={id} className={(page === id || (id === 'home' && ['learn', 'practice', 'mistakes'].includes(page))) ? 'active' : ''}
+          {nav.map(({ id, label, Icon }) => <button key={id} className={(page === id || (id === 'home' && ['learn', 'practice', 'mistakes', 'cet6-quick'].includes(page))) ? 'active' : ''}
             aria-current={page === id ? 'page' : undefined} onClick={() => navigate(id)}>
             <Icon size={18} aria-hidden="true" />{label}
           </button>)}
@@ -138,7 +139,7 @@ function App() {
     </header>
     <MessageContext.Provider value={message}>
     <main className="shell">
-      {page !== 'backup' && <div className="practice-tools"><div className="segmented" aria-label="考试模式">{['六级', '考研'].map((item) => <button key={item} aria-pressed={exam === item} onClick={() => { setExam(item); setTopic('') }}>{item}</button>)}</div></div>}
+      {!['backup', 'cet6-quick'].includes(page) && <div className="practice-tools"><div className="segmented" aria-label="考试模式">{['六级', '考研'].map((item) => <button key={item} aria-pressed={exam === item} onClick={() => { setExam(item); setTopic('') }}>{item}</button>)}</div></div>}
       {message && <div className={`notice ${message.error ? 'error' : ''}`} role={message.error ? 'alert' : 'status'}>
         {message.error ? <CircleAlert size={18} /> : <Check size={18} />}
         <span>{message.text}</span><button className="notice-close" onClick={() => setMessage(null)}>关闭</button>
@@ -151,7 +152,10 @@ function App() {
         <h1>{message?.error ? '句库暂不可用' : '正在打开句库…'}</h1>
         {message?.error && <button className="primary" onClick={refresh}>重试</button>}
       </section> : page === 'home' ? <Dashboard rows={examRows} now={now} exam={exam} navigate={navigate} />
-      : page === 'coach' ? <>
+      : page === 'cet6-quick' ? <>
+        <PageTitle title="六级词汇快测" detail="阅读词义、写译词组和句子填空。不占 AI 额度，不改复习记录。" Icon={Target} />
+        <Cet6QuickQuiz onHome={() => navigate('home')} />
+      </> : page === 'coach' ? <>
         <PageTitle title="AI 教练" detail="从单句变式到写作和翻译实战。" Icon={Lightbulb} />
         <Coach key={exam} exam={exam} onHome={() => navigate('home')} />
       </> : ['learn', 'mistakes'].includes(page) ? <>
