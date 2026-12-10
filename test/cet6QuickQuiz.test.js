@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { accepts, advanceQuiz, makeRound, questions } from '../src/cet6QuickQuiz.js'
 
-test('74 distinct questions and balanced 10-item rounds', () => {
-  assert.equal(new Set(questions.map(q => q.id)).size, 74)
+test('232 distinct questions and balanced 10-item rounds', () => {
+  assert.equal(new Set(questions.map(q => q.id)).size, 232)
   for (const [mode, expected] of Object.entries({mixed:[4,4,2], reading:[10,0,0], output:[0,7,3]})) {
     const a = makeRound(mode)
     const b = makeRound(mode, a.map(q => q.id))
@@ -43,4 +43,19 @@ test('missed items reappear after 3 queued items, count only first attempts, and
   s = advanceQuiz(s, 'wrong')
   assert.equal(s.queue.length, 0)
   assert.equal(s.errors[1].recovered, false)
+})
+
+test('new reading contexts and writing collocations are unique with usable answers', () => {
+  for (const kind of ['reading', 'writing', 'sentences']) {
+    const subset = questions.filter(q => q.kind === kind)
+    assert.equal(new Set(subset.map(q => q.prompt.trim().toLowerCase())).size, subset.length)
+    assert.ok(subset.every(q => q.answers.length && q.answers.every(a => a.trim())))
+  }
+  assert.ok(accepts(questions.find(q => q.prompt === '减少碳排放'), 'CUT carbon emissions.'))
+  for (let i = 0; i < 100; i++) {
+    for (const q of makeRound('reading')) {
+      assert.equal(new Set(q.choices).size, 4)
+      assert.ok(q.choices.includes(q.answers[0]))
+    }
+  }
 })
